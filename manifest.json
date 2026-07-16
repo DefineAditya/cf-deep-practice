@@ -1,0 +1,44 @@
+{
+  "manifest_version": 3,
+  "name": "CF Deep Practice",
+  "version": "1.0.0",
+  "description": "Structured phase-split practice sessions for Codeforces problems.",
+  "permissions": ["storage", "alarms", "notifications"],
+  "host_permissions": [
+    "*://codeforces.com/*",
+    "*://*.codeforces.com/*",
+    "https://api.codeforces.com/*"
+  ],
+  "background": {
+    "service_worker": "background/service-worker.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "*://codeforces.com/problemset/problem/*/*",
+        "*://www.codeforces.com/problemset/problem/*/*",
+        "*://codeforces.com/contest/*/problem/*",
+        "*://www.codeforces.com/contest/*/problem/*",
+        "*://codeforces.com/gym/*/problem/*",
+        "*://www.codeforces.com/gym/*/problem/*",
+        "*://codeforces.com/group/*/contest/*/problem/*",
+        "*://www.codeforces.com/group/*/contest/*/problem/*"
+      ],
+      "js": [
+        "utils/storage.js",
+        "utils/cf-api.js",
+        "utils/timer.js",
+        "utils/sqi.js",
+        "utils/elo.js",
+        "content/problem-page.js"
+      ],
+      "css": ["content/problem-page.css"],
+      "run_at": "document_idle"
+    }
+  ],
+  "action": {
+    "default_popup": "popup/popup.html",
+    "default_icon": "icons/icon48.png"
+  },
+  "options_page": "dashboard/dashboard.html"
+}

@@ -1,0 +1,93 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600;700&family=Teko:wght@400;500;600&display=swap');
+
+body {
+  width: 320px;
+  margin: 0;
+  font-family: 'Inter', sans-serif;
+  background: #0F1923;
+  color: #ECE8E1;
+}
+
+.popup-header {
+  background: #1A2128;
+  border-bottom: 2px solid #FF4655;
+  padding: 16px;
+  text-align: center;
+}
+.popup-header h3 { 
+  margin: 0; 
+  font-family: 'Teko', sans-serif;
+  font-size: 28px; 
+  text-transform: uppercase;
+  letter-spacing: 2px;
+  color: #FF4655;
+  line-height: 1;
+}
+
+#content {
+  padding: 20px;
+  min-height: 120px;
+  background-image: 
+    linear-gradient(rgba(255, 255, 255, 0.02) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.02) 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+
+.popup-footer {
+  display: flex;
+  justify-content: space-between;
+  padding: 16px;
+  background: #1A2128;
+  border-top: 1px solid rgba(236, 232, 225, 0.1);
+}
+
+.popup-footer button {
+  background: transparent;
+  border: none;
+  color: #ECE8E1;
+  font-family: 'Teko', sans-serif;
+  font-size: 20px;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  cursor: pointer;
+  transition: color 0.2s;
+}
+.popup-footer button:hover {
+  color: #FF4655;
+}
+
+.session-info {
+  margin-bottom: 16px;
+  background: rgba(236, 232, 225, 0.05);
+  padding: 12px;
+  border-left: 3px solid #00FFC2;
+}
+.session-info h4 { 
+  margin: 0 0 8px 0; 
+  color: #00FFC2; 
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+}
+
+.timer {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 32px;
+  font-weight: 700;
+  text-align: center;
+  margin: 24px 0;
+  color: #ECE8E1;
+  text-shadow: 0 0 10px rgba(255, 70, 85, 0.2);
+}
+
+.stats {
+  display: flex;
+  justify-content: space-between;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 10px;
+  color: #7C878E;
+  border-top: 1px dashed rgba(236, 232, 225, 0.1);
+  padding-top: 12px;
+  text-transform: uppercase;
+}

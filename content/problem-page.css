@@ -1,0 +1,192 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600;700&family=Teko:wght@400;500;600&display=swap');
+
+:root {
+  --cfp-bg: #0F1923;
+  --cfp-surface: #1A2128;
+  --cfp-text: #ECE8E1;
+  --cfp-text-muted: #7C878E;
+  --cfp-border: rgba(236, 232, 225, 0.1);
+  --cfp-primary: #FF4655;
+  --cfp-primary-hover: #FF5866;
+  --cfp-success: #00FFC2;
+  --cfp-danger: #FF4655;
+  --cfp-secondary: rgba(236, 232, 225, 0.05);
+  --cfp-secondary-hover: rgba(236, 232, 225, 0.1);
+  --cfp-font-ui: 'Inter', sans-serif;
+  --cfp-font-mono: 'JetBrains Mono', monospace;
+  --cfp-font-head: 'Teko', sans-serif;
+}
+
+#cf-deep-practice-container {
+  font-family: var(--cfp-font-ui);
+  margin-bottom: 16px;
+  border: 1px solid var(--cfp-border) !important;
+  background: var(--cfp-bg) !important;
+  color: var(--cfp-text) !important;
+  padding: 16px;
+  box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+  max-width: 800px;
+  border-radius: 6px;
+  position: relative;
+}
+#cf-deep-practice-container div,
+#cf-deep-practice-container span,
+#cf-deep-practice-container p,
+#cf-deep-practice-container a,
+#cf-deep-practice-container b,
+#cf-deep-practice-container strong,
+#cf-deep-practice-container table,
+#cf-deep-practice-container td,
+#cf-deep-practice-container th {
+  color: var(--cfp-text);
+  background: transparent;
+}
+#cf-deep-practice-container::before {
+  content: '';
+  position: absolute;
+  top: 0; left: 0; width: 100%; height: 2px;
+  background: var(--cfp-primary);
+}
+
+.cfp-hidden {
+  display: none !important;
+}
+
+.cfp-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  border-bottom: 1px solid var(--cfp-border);
+  padding-bottom: 12px;
+  margin-bottom: 16px;
+}
+
+.cfp-header h3 {
+  margin: 0;
+  font-family: var(--cfp-font-ui);
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--cfp-primary) !important;
+  line-height: 1.2;
+}
+
+.cfp-btn {
+  background: var(--cfp-primary);
+  color: white;
+  border: none;
+  padding: 6px 12px;
+  cursor: pointer;
+  font-family: var(--cfp-font-ui);
+  font-size: 13px;
+  font-weight: 500;
+  border-radius: 4px;
+  transition: background 0.2s;
+}
+.cfp-btn:hover { background: var(--cfp-primary-hover); }
+.cfp-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+.cfp-btn-secondary {
+  background: transparent;
+  color: var(--cfp-text);
+  border: 1px solid var(--cfp-border);
+}
+.cfp-btn-secondary:hover { background: var(--cfp-secondary-hover); }
+
+.cfp-btn-danger {
+  background: transparent;
+  color: var(--cfp-danger);
+  border: 1px solid var(--cfp-danger);
+}
+.cfp-btn-danger:hover { background: rgba(255, 70, 85, 0.1); }
+
+.cfp-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  background: var(--cfp-surface);
+  padding: 16px;
+  border: 1px solid var(--cfp-border);
+  border-radius: 4px;
+}
+
+.cfp-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.cfp-timer {
+  font-family: var(--cfp-font-mono);
+  font-size: 20px;
+  font-weight: 600;
+  color: var(--cfp-text) !important;
+  line-height: 1;
+}
+
+.cfp-footer, .cfp-footer div {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--cfp-border);
+  font-family: var(--cfp-font-ui);
+  font-size: 12px;
+  color: var(--cfp-text-muted) !important;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.cfp-submissions {
+  margin-top: 12px;
+  font-family: var(--cfp-font-mono);
+  font-size: 12px;
+  background: rgba(0,0,0,0.2);
+  padding: 12px;
+  border-left: 2px solid var(--cfp-border);
+}
+
+.cfp-sub-ok { color: var(--cfp-success) !important; font-weight: bold; text-shadow: 0 0 5px rgba(0, 255, 194, 0.3); }
+.cfp-sub-err { color: var(--cfp-danger) !important; font-weight: bold; }
+
+.cfp-banner, .cfp-banner * {
+  background: rgba(255, 140, 0, 0.1);
+  color: #FF8C00 !important;
+  padding: 12px 16px;
+  border: 1px solid rgba(255, 140, 0, 0.3);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-family: var(--cfp-font-ui);
+  font-size: 14px;
+}
+
+.cfp-select, .cfp-input {
+  background: var(--cfp-bg);
+  color: var(--cfp-text);
+  border: 1px solid var(--cfp-border);
+  padding: 6px 10px;
+  font-family: var(--cfp-font-ui);
+  font-size: 13px;
+  border-radius: 4px;
+  outline: none;
+}
+.cfp-select:focus, .cfp-input:focus { border-color: var(--cfp-primary); }
+
+/* Elo Result Widget */
+.cfp-elo-result {
+  margin-top: 16px; 
+  padding: 20px; 
+  background: var(--cfp-bg); 
+  border: 1px solid var(--rank-color, var(--cfp-success)); 
+  position: relative;
+  overflow: hidden;
+}
+.cfp-elo-result::before {
+  content: ''; position: absolute; top: 0; left: 0; width: 4px; height: 100%; background: var(--rank-color, var(--cfp-success));
+}
+.cfp-elo-result__row { display: flex; align-items: center; gap: 12px; font-family: var(--cfp-font-mono); } 
+.cfp-elo-result__from { font-size: 14px; color: var(--cfp-text-muted) !important; } 
+.cfp-elo-result__to { font-size: 24px; font-weight: 700; color: var(--cfp-text) !important; text-shadow: 0 0 10px var(--rank-glow, transparent); } 
+.cfp-elo-result__delta { font-size: 18px; font-weight: 700; } 
+.cfp-elo-result__expected { font-family: var(--cfp-font-mono); font-size: 10px; color: var(--cfp-text-muted) !important; display: block; margin-top: 8px; text-transform: uppercase; letter-spacing: 1px; } 
+.delta--positive { color: var(--cfp-success) !important; } 
+.delta--negative { color: var(--cfp-danger) !important; }

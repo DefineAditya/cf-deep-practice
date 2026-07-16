@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Contest in Progress — CF Deep Practice</title>
+  <link rel="stylesheet" href="contest.css">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+</head>
+<body>
+  <div id="contest-layout" class="contest-layout">
+    <div class="sidebar">
+      <div class="sidebar-header">
+        <h2>CONTEST</h2>
+        <div id="countdown" class="countdown">--:--:--</div>
+      </div>
+      
+      <div id="problem-list" class="problem-list">
+        <!-- populated by js -->
+      </div>
+      
+      <div class="sidebar-footer">
+        <div id="solved-count">Solved: 0/0</div>
+        <div style="display: flex; gap: 10px;">
+          <button id="btn-pause-contest" class="btn btn-secondary">Pause</button>
+          <button id="btn-end-early" class="btn btn-danger">End Early</button>
+        </div>
+      </div>
+    </div>
+    <div class="main-content">
+      <div class="placeholder-msg">
+        <h3>Select a problem from the panel to open its tab.</h3>
+        <p>Keep this window open during the contest.</p>
+      </div>
+    </div>
+  </div>
+
+  <div id="summary-layout" class="summary-layout" style="display: none;">
+    <!-- populated by js when contest ends -->
+  </div>
+
+  <script src="../utils/storage.js"></script>
+  <script src="../utils/sqi.js"></script>
+  <script src="../utils/elo.js"></script>
+  <script src="contest.js"></script>
+</body>
+</html>

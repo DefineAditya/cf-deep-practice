@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>CF Deep Practice Dashboard</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="dashboard.css">
+  <script src="chart.js"></script>
+  <script src="chartjs-plugin-annotation.js"></script>
+</head>
+<body>
+  <div class="dashboard-container">
+    <header style="display:flex; justify-content:space-between; align-items:center;">
+      <h1>CF Deep Practice</h1>
+      <button id="header-find-match" class="btn btn-cta">FIND MATCH</button>
+      <button id="settings-btn" class="icon-btn">⚙️ Settings</button>
+    </header>
+    
+    <nav class="tabs">
+      <button class="tab-btn active" data-tab="overview">Overview</button>
+      <button class="tab-btn" data-tab="problems">Problems</button>
+      <button class="tab-btn" data-tab="analytics">Analytics</button>
+      <button class="tab-btn" data-tab="contests">Contests</button>
+      <button class="tab-btn" data-tab="revisit">Revisit Queue</button>
+    </nav>
+    <div id="upsolve-debt-banner" style="display:none; background: var(--val-red); color: white; padding: 15px; margin: 20px; border-radius: 8px; font-weight: bold; text-align: center;">
+      <div>UPSOLVE DEBT LOCKOUT: You have <span id="debt-count"></span> unresolved problems. You must upsolve them in Practice Mode before starting new sessions or contests.</div>
+    </div>
+
+    <main>
+      <!-- OVERVIEW TAB -->
+      <div id="tab-overview" class="tab-content active">
+        <div class="elo-hero-section">
+          <div class="rank-card" id="rank-card">
+            <div class="rank-card__tier-name">DIAMOND</div>
+            <div class="rank-card__emblem"></div>
+            <div class="rank-card__elo">
+              <span class="rank-card__elo-number" id="elo-display">1847</span>
+              <span class="rank-card__elo-label">CP ELO</span>
+            </div>
+            <div class="rank-card__progress-track">
+              <div class="rank-card__progress-fill" id="rank-progress" style="width: 47%"></div>
+            </div>
+            <div class="rank-card__progress-label">
+              <span id="rank-curr-label">DIAMOND 1800</span><span id="rank-next-label">ASCENDANT 1900</span>
+            </div>
+          </div>
+          
+          <div class="matches-feed" id="matches-feed">
+            <!-- Populated by JS -->
+          </div>
+        </div>
+
+        <div class="stat-row">
+          <div class="stat-card">
+            <span class="stat-card__value" id="stat-elo">1847</span>
+            <span class="stat-card__label">CP ELO</span>
+          </div>
+          <div class="stat-card">
+            <span class="stat-card__value" id="stat-sessions">0</span>
+            <span class="stat-card__label">SESSIONS</span>
+          </div>
+          <div class="stat-card">
+            <span class="stat-card__value" id="stat-winrate">0<small>%</small></span>
+            <span class="stat-card__label">WIN RATE</span>
+            <span class="stat-card__sub">S >= A tier</span>
+          </div>
+          <div class="stat-card">
+            <span class="stat-card__value" id="stat-streak">0</span>
+            <span class="stat-card__label">DAY STREAK</span>
+          </div>
+          <div class="stat-card">
+            <span class="stat-card__value" id="stat-avgsqi">0.0</span>
+            <span class="stat-card__label">AVG SQI</span>
+          </div>
+        </div>
+
+        <div class="chart-container full-width" style="margin-top:20px;">
+          <canvas id="elo-trend-chart" style="min-height: 380px;"></canvas>
+        </div>
+      </div>
+
+      <!-- PROBLEMS TAB -->
+      <div id="tab-problems" class="tab-content">
+        <div class="filter-bar">
+          <input type="text" id="filter-tag" placeholder="Filter by tag..." />
+          <select id="filter-mode">
+            <option value="">All Modes</option>
+            <option value="practice">Practice</option>
+            <option value="contest">Contest</option>
+            <option value="learning">Learning</option>
+          </select>
+          <select id="filter-status">
+            <option value="">All Statuses</option>
+            <option value="ac">Accepted</option>
+            <option value="gave_up">Gave Up</option>
+            <option value="abandoned">Abandoned</option>
+          </select>
+        </div>
+        <table class="data-table" id="problems-table">
+          <thead>
+            <tr>
+              <th data-sort="problemName">Problem</th>
+              <th data-sort="startedAt">Date</th>
+              <th data-sort="mode">Mode</th>
+              <th>Attempts</th>
+              <th data-sort="totalTime">Total Time</th>
+              <th>P1 / P2</th>
+              <th>WA</th>
+              <th>Hint</th>
+              <th>Editorial</th>
+              <th data-sort="sqi">SQI</th>
+              <th>Status</th>
+              <th>Action</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+
+      <!-- ANALYTICS TAB -->
+      <div id="tab-analytics" class="tab-content">
+        <div class="charts-grid">
+          <div class="chart-container" style="display: flex; flex-direction: column;">
+            <h3>Median Time Calculator</h3>
+            <p style="font-size: 14px; color: var(--text-muted); margin-bottom: 10px;">Find out the expected median solve time for any rating based on your SQI history.</p>
+            <div style="display: flex; gap: 10px; margin-bottom: 15px;">
+              <input type="number" id="median-time-input" placeholder="Enter rating (e.g. 1500)" style="padding: 10px; border-radius: 6px; border: 1px solid var(--border); background: rgba(0,0,0,0.2); color: var(--text-main); flex: 1;">
+              <button class="btn btn-primary" id="btn-calc-median">Calculate</button>
+            </div>
+            <div id="median-time-result" style="font-size: 18px; font-weight: bold; color: var(--primary); font-family: 'JetBrains Mono', monospace;">--:--:--</div>
+            <div id="median-time-conf" style="font-size: 12px; color: var(--text-muted); margin-top: 5px;"></div>
+          </div>
+          <div class="chart-container">
+            <h3>SQI Trend</h3>
+            <canvas id="chart-sqi"></canvas>
+          </div>
+          <div class="chart-container">
+            <h3>Time per Rating Tier</h3>
+            <canvas id="chart-rating"></canvas>
+          </div>
+          <div class="chart-container full-width">
+            <h3>Tag Performance Matrix</h3>
+            <table class="data-table" id="tags-table">
+              <thead>
+                <tr>
+                  <th>Tag</th>
+                  <th>Avg SQI</th>
+                  <th>Avg Time</th>
+                  <th>Editorial Rate</th>
+                  <th>Total Solves</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+          <div class="chart-container">
+            <h3>Phase Split vs SQI</h3>
+            <canvas id="chart-phase"></canvas>
+          </div>
+          <div class="chart-container">
+            <h3>WA Distribution</h3>
+            <canvas id="chart-wa"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <!-- CONTESTS TAB -->
+      <div id="tab-contests" class="tab-content">
+        <div id="contest-creation-panel" style="background:var(--cfp-surface); padding:20px; border-radius:8px; margin-bottom:20px; border:1px solid var(--secondary);">
+          <h2 style="margin-top:0;">NEW CONTEST</h2>
+          <div style="display:flex; gap:20px; flex-wrap:wrap; margin-bottom:15px;">
+            <div class="form-group" style="flex:1; min-width:200px;">
+              <label>Duration (minutes)</label>
+              <input type="number" id="create-contest-duration" value="180" min="1" style="width:100%;">
+            </div>
+            <div class="form-group" style="flex:1; min-width:200px;">
+              <label>Number of Problems</label>
+              <input type="number" id="create-contest-count" value="7" min="1" max="26" style="width:100%;">
+            </div>
+            <div class="form-group" style="flex:1; min-width:200px;">
+              <label>Difficulty Center</label>
+              <select id="create-contest-center" style="width:100%;">
+                <option value="0">My Elo</option>
+                <option value="100" selected>My Elo + 100</option>
+                <option value="200">My Elo + 200</option>
+              </select>
+            </div>
+            <div class="form-group" style="flex:1; min-width:200px;">
+              <label>True Virtual Participation</label>
+              <input type="number" id="create-contest-override" placeholder="Enter Contest ID (e.g. 1950)" style="width:100%;">
+            </div>
+          </div>
+          <button id="btn-generate-contest" class="btn">Generate Problem Set</button>
+
+          <div id="contest-preview" style="display:none; margin-top:20px; border-top:1px solid rgba(236,232,225,0.1); padding-top:20px;">
+            <h3 style="margin-top:0; font-family:var(--font-head); font-size:24px; letter-spacing:1px;">CONTEST READY</h3>
+            <div id="preview-problems" style="display:flex; flex-direction:column; gap:10px; margin-bottom:20px;"></div>
+            <div style="color:var(--text-muted); font-size:12px; margin-bottom:15px; font-family:var(--font-mono);">Ratings and names revealed when contest starts.</div>
+            <div style="display:flex; gap:10px;">
+              <button id="btn-start-contest" class="btn" style="flex:1; background:var(--cyan); color:var(--bg-base);">START CONTEST</button>
+              <button id="btn-regenerate-contest" class="btn btn-secondary" style="flex:1;">Regenerate</button>
+            </div>
+          </div>
+        </div>
+
+        <h3 style="margin-top:30px;">Past Contests</h3>
+        <table class="data-table" id="contests-table">
+          <thead>
+            <tr>
+              <th>Date</th>
+              <th>Status</th>
+              <th>Problems (Solved / Total)</th>
+              <th>Net Elo</th>
+              <th>Contest SQI</th>
+              <th>Action</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+
+      <!-- REVISIT QUEUE TAB -->
+      <div id="tab-revisit" class="tab-content">
+        <table class="data-table" id="revisit-table">
+          <thead>
+            <tr>
+              <th>Problem</th>
+              <th>Original Date & SQI</th>
+              <th>Reason</th>
+              <th>Next Revisit Date</th>
+              <th>Action</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </main>
+
+    <!-- SETTINGS MODAL -->
+    <div id="settings-modal" class="modal">
+      <div class="modal-content">
+        <h2>Settings</h2>
+        <div class="form-group">
+          <label>CF Handle</label>
+          <input type="text" id="set-handle" />
+        </div>
+        <div class="form-group">
+          <label>Editorial Unlock Mode</label>
+          <select id="set-edit-mode">
+            <option value="scaled">Scaled (based on rating)</option>
+            <option value="timed">Timed</option>
+            <option value="manual">Manual</option>
+          </select>
+        </div>
+        <div class="form-group" id="group-edit-min">
+          <label>Editorial Unlock Minutes</label>
+          <input type="number" id="set-edit-min" min="5" max="120" />
+        </div>
+        <div class="form-group">
+          <label>Hide Tags During Session</label>
+          <input type="checkbox" id="set-hide-tags" />
+        </div>
+        <div class="form-group">
+          <label>Hide Rating During Session</label>
+          <input type="checkbox" id="set-hide-rating" />
+        </div>
+        <div class="form-group">
+          <label>API Poll Interval (seconds)</label>
+          <input type="number" id="set-poll" min="15" max="120" />
+        </div>
+        <div class="form-group">
+          <label>Revisit Intervals (days)</label>
+          <input type="text" id="set-revisit" placeholder="3,7,14" />
+        </div>
+        <div class="form-group">
+          <label>Contest Mode Default Duration (min)</label>
+          <input type="number" id="set-contest" min="30" max="300" />
+        </div>
+        <div class="form-group">
+          <label>Solve History Sync</label>
+          <div style="display:flex; gap:8px;">
+            <button class="btn btn-secondary" id="btn-sync-history">Full Sync</button>
+            <span id="sync-status" style="font-size:12px; color:var(--text-muted); align-self:center;"></span>
+          </div>
+        </div>
+        <div class="modal-actions">
+          <button class="btn btn-secondary" id="set-cancel">Cancel</button>
+          <button class="btn btn-primary" id="set-save">Save</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="contest-modal" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.8); z-index:1000; justify-content:center; align-items:center;">
+    <div style="background:var(--bg-base); padding:30px; border-radius:8px; border:1px solid var(--secondary); max-width:600px; width:90%; max-height:80vh; overflow-y:auto; position:relative;">
+      <button id="close-modal-btn" style="position:absolute; top:15px; right:15px; background:transparent; border:none; color:var(--text-main); font-size:20px; cursor:pointer;">&times;</button>
+      <h2 id="modal-contest-title" style="margin-top:0; color:var(--cyan);">Contest Details</h2>
+      
+      <div id="modal-upsolve-section" style="margin-top:20px;">
+        <h3 style="color:var(--val-red); border-bottom:1px solid rgba(255,70,85,0.3); padding-bottom:5px;">Problems to Upsolve</h3>
+        <div id="modal-upsolve-list" style="display:flex; flex-direction:column; gap:10px; margin-top:10px;"></div>
+      </div>
+      
+      <div id="modal-solved-section" style="margin-top:20px;">
+        <h3 style="color:var(--success); border-bottom:1px solid rgba(0,255,136,0.3); padding-bottom:5px;">Solved Problems</h3>
+        <div id="modal-solved-list" style="display:flex; flex-direction:column; gap:10px; margin-top:10px;"></div>
+      </div>
+    </div>
+  </div>
+
+  <script src="../utils/storage.js"></script>
+  <script src="../utils/timer.js"></script>
+  <script src="../utils/sqi.js"></script>
+  <script src="../utils/elo.js"></script>
+  <script src="../utils/cf-api.js"></script>
+  <script src="dashboard.js"></script>
+</body>
+</html>

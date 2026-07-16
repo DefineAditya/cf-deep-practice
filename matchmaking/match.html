@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Match Found — CF Deep Practice</title>
+  <link rel="stylesheet" href="match.css">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+</head>
+<body>
+  <div class="match-found-overlay" id="match-overlay">
+    <div class="match-found-text">MATCH FOUND</div>
+  </div>
+
+  <div class="container">
+    <div class="inner-container">
+      <div class="header">
+        <h1>MATCH FOUND</h1>
+      </div>
+
+    <div id="loading" class="loading-state">
+      <div class="spinner"></div>
+      <div>Finding a suitable problem...</div>
+    </div>
+
+    <div id="error-state" class="error-state" style="display: none;"></div>
+
+    <div id="match-card" class="match-card" style="display: none;">
+      <div class="rank-badge" id="rank-badge"></div>
+      
+      <div class="details">
+        <div class="detail-row">
+          <span class="label">Rating:</span>
+          <span class="value" id="problem-rating"></span>
+        </div>
+        <div class="detail-row">
+          <span class="label">Contest:</span>
+          <span class="value" id="problem-contest"></span>
+        </div>
+        <div class="detail-row">
+          <span class="label">Problem:</span>
+          <span class="value" id="problem-index"></span>
+        </div>
+      </div>
+
+      <div class="elo-details">
+        <div class="elo-stat">Your Elo: <span id="user-elo"></span></div>
+        <div class="elo-stat">Problem Elo: <span id="prob-elo"></span></div>
+        <div class="elo-stat">Expected Score: <span id="expected-score"></span></div>
+      </div>
+    </div>
+
+    <div id="controls" class="controls" style="display: none;">
+      <div class="disclaimer">Problem name is hidden until you start.</div>
+      <div class="actions">
+        <button id="btn-start" class="btn btn-primary">START SESSION</button>
+        <button id="btn-reroll" class="btn btn-secondary">Find Different</button>
+      </div>
+      <div class="disclaimer">Session timer starts the moment you click Start.</div>
+    </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="../utils/storage.js"></script>
+  <script src="../utils/cf-api.js"></script>
+  <script src="../utils/elo.js"></script>
+  <script src="match.js"></script>
+</body>
+</html>

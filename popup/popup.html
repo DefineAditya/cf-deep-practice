@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <link rel="stylesheet" href="popup.css">
+  <title>CF Deep Practice</title>
+</head>
+<body>
+  <div class="popup-header">
+    <h3>CF Deep Practice</h3>
+  </div>
+  
+  <div id="content">
+    <div style="text-align: center; color: #666; margin: 20px 0;">
+      Loading...
+    </div>
+  </div>
+
+  <div class="popup-footer">
+    <button id="btn-find-match" style="background:#3b82f6; color:#fff; width:100%; margin-bottom:8px; border:none; padding:8px; border-radius:4px; font-weight:bold; cursor:pointer;">FIND MATCH</button>
+    <div style="display:flex; gap:8px;">
+      <button id="btn-dashboard" style="flex:1;">Dashboard</button>
+      <button id="btn-settings" style="flex:1;">Settings</button>
+    </div>
+  </div>
+
+  <script src="../utils/storage.js"></script>
+  <script src="../utils/timer.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>
