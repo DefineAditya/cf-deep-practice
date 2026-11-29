@@ -6,6 +6,48 @@ let allContests = [];
 let currentSortColumn = 'startedAt';
 let currentSortDesc = true;
 
+function isSpecialProblem(p) {
+  if (!p) return false;
+  if (p.tags && Array.isArray(p.tags)) {
+    for (const t of p.tags) {
+      const lower = t.toLowerCase();
+      if (lower.startsWith('*') || lower.includes('special')) {
+        return true;
+      }
+    }
+  }
+  if (p.name) {
+    const nameLower = p.name.toLowerCase();
+    if (nameLower.includes('april fool') || nameLower.includes('kotlin') || nameLower.includes('q#')) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function selectBiasedProblem(problems) {
+  if (!problems || problems.length === 0) return null;
+  if (problems.length === 1) return problems[0];
+
+  let totalWeight = 0;
+  const weights = new Float64Array(problems.length);
+  for (let i = 0; i < problems.length; i++) {
+    const cId = Math.max(1, problems[i].contestId || 1);
+    const w = Math.pow(cId, 2.5);
+    weights[i] = w;
+    totalWeight += w;
+  }
+
+  let r = Math.random() * totalWeight;
+  for (let i = 0; i < problems.length; i++) {
+    r -= weights[i];
+    if (r <= 0) {
+      return problems[i];
+    }
+  }
+  return problems[problems.length - 1];
+}
+
 document.addEventListener('DOMContentLoaded', async () => {
   await loadData();
   setupTabs();
@@ -18,6 +60,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   setupFindMatchButton();
   setupContestCreation();
   await checkUpsolveDebt();
+  await checkActiveContestBanner();
 
   const urlParams = new URLSearchParams(window.location.search);
   const highlightId = urlParams.get('highlight');
@@ -34,6 +77,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 });
 
 async function loadData() {
+  await repairContestsAndElo();
   allSessions = await window.Storage.getSessions();
   allSettings = await window.Storage.getSettings();
   allQueue = await window.Storage.getRevisitQueue();
@@ -115,6 +159,77 @@ async function checkUpsolveDebt() {
   }
 }
 
+async function checkActiveContestBanner() {
+  const activeContest = await window.Storage.getActiveContest();
+  const banner = document.getElementById('active-contest-banner');
+  const info = document.getElementById('active-contest-banner-info');
+  const btnResume = document.getElementById('btn-banner-resume-contest');
+  const btnDiscard = document.getElementById('btn-banner-discard-contest');
+
+  if (!banner) return;
+
+  if (activeContest && activeContest.status === "in_progress") {
+    banner.style.display = "flex";
+    const solved = (activeContest.problems || []).filter(p => p.verdict === "ac").length;
+    const total = (activeContest.problems || []).length;
+    const paused = activeContest.isPaused ? " (PAUSED)" : "";
+    if (info) {
+      info.innerText = `Problems: ${solved}/${total} solved${paused} • Duration: ${activeContest.durationMinutes}m`;
+    }
+
+    if (btnResume) {
+      btnResume.onclick = () => {
+        window.open('../contest/contest.html', '_blank');
+      };
+    }
+
+    if (btnDiscard) {
+      btnDiscard.onclick = async () => {
+        const confirmed = confirm(
+          "Discard this contest?\n\nThis will terminate the contest immediately with NO Elo penalty and NO upsolve debt. Any sessions created for this contest will be cleared."
+        );
+        if (!confirmed) return;
+
+        chrome.runtime.sendMessage({ type: "CLEAR_CONTEST_ALARM" });
+
+        const activeSession = await window.Storage.getActiveSession();
+        if (activeSession && (activeSession.mode === "contest" || (activeContest.problems || []).some(p => p.sessionId === activeSession.sessionId))) {
+          await window.Storage.clearActiveSession();
+        }
+
+        const contestProblemIds = new Set((activeContest.problems || []).map(p => p.problemId));
+        const contestSessionIds = new Set((activeContest.problems || []).map(p => p.sessionId).filter(Boolean));
+
+        const allSessions = await window.Storage.getSessions();
+        const cleanedSessions = allSessions.filter(s =>
+          !contestSessionIds.has(s.sessionId) &&
+          !(s.mode === "contest" && contestProblemIds.has(s.problemId) && s.startedAt >= activeContest.startedAt - 300000)
+        );
+        await window.Storage.set({ sessions: cleanedSessions });
+
+        let debt = await window.Storage.getUpsolveDebt();
+        const newDebt = debt.filter(id => !contestProblemIds.has(id));
+        if (newDebt.length !== debt.length) {
+          await window.Storage.setUpsolveDebt(newDebt);
+        }
+
+        await window.Storage.saveActiveContest(null);
+
+        banner.style.display = "none";
+        await loadData();
+        renderOverview();
+        renderContestsTable();
+        renderProblemsTable();
+        await checkUpsolveDebt();
+        await checkActiveContestBanner();
+        alert("Contest discarded with no penalties.");
+      };
+    }
+  } else {
+    banner.style.display = "none";
+  }
+}
+
 function setupTabs() {
   const btns = document.querySelectorAll('.tab-btn');
   btns.forEach(btn => {
@@ -191,6 +306,62 @@ function setupSettings() {
           alert(res.error || "Sync failed");
         }
       });
+    };
+  }
+
+  const exportBtn = document.getElementById('btn-export-data');
+  if (exportBtn) {
+    exportBtn.onclick = () => {
+      exportBtn.disabled = true;
+      document.getElementById('import-export-status').innerText = "Exporting...";
+      chrome.storage.local.get(null, (data) => {
+        const json = JSON.stringify(data, null, 2);
+        const blob = new Blob([json], { type: "application/json" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = "cf-deep-practice-backup.json";
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+        exportBtn.disabled = false;
+        document.getElementById('import-export-status').innerText = "Exported successfully!";
+        setTimeout(() => { document.getElementById('import-export-status').innerText = ""; }, 3000);
+      });
+    };
+  }
+
+  const importInput = document.getElementById('import-file-input');
+  const importBtn = document.getElementById('btn-import-data');
+  if (importBtn && importInput) {
+    importBtn.onclick = () => {
+      importInput.click();
+    };
+  }
+
+  if (importInput) {
+    importInput.onchange = (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      document.getElementById('import-export-status').innerText = "Importing...";
+      reader.onload = (ev) => {
+        try {
+          const data = JSON.parse(ev.target.result);
+          chrome.storage.local.clear(() => {
+            chrome.storage.local.set(data, () => {
+              document.getElementById('import-export-status').innerText = "Imported successfully! Reloading...";
+              setTimeout(() => { window.location.reload(); }, 1500);
+            });
+          });
+        } catch (err) {
+          document.getElementById('import-export-status').innerText = "Invalid JSON file.";
+          console.error(err);
+        }
+        importInput.value = "";
+      };
+      reader.readAsText(file);
     };
   }
 }
@@ -756,9 +927,29 @@ function renderContestsTable() {
       <td>${solvedCount} / ${c.problems.length}</td>
       <td style="color:${deltaColor}; font-weight:bold;">${deltaStr}</td>
       <td style="font-weight:bold;">${c.weightedSQI || '—'}</td>
+      <td><button class="btn btn-secondary delete-contest-btn" data-contest-id="${c.contestId}" style="padding: 4px 10px; font-size: 12px; background: var(--val-red); color: white; width: auto; border: none;">Delete</button></td>
     `;
     tbody.appendChild(tr);
   });
+
+  const btnRecalc = document.getElementById('btn-recalc-contests');
+  if (btnRecalc) {
+    btnRecalc.onclick = async () => {
+      btnRecalc.disabled = true;
+      btnRecalc.innerText = "Recalculating...";
+      const didRepair = await repairContestsAndElo();
+      await loadData();
+      renderOverview();
+      renderContestsTable();
+      renderProblemsTable();
+      await checkUpsolveDebt();
+      btnRecalc.disabled = false;
+      btnRecalc.innerText = didRepair ? "Recalculated!" : "Recalculate Contest Scores";
+      setTimeout(() => {
+        btnRecalc.innerText = "Recalculate Contest Scores";
+      }, 2000);
+    };
+  }
 
   const modal = document.getElementById('contest-modal');
   const closeModalBtn = document.getElementById('close-modal-btn');
@@ -806,6 +997,46 @@ function renderContestsTable() {
       
       if (modal) modal.style.display = 'flex';
     });
+  });
+
+  document.querySelectorAll('.delete-contest-btn').forEach(btn => {
+    btn.onclick = async (e) => {
+      e.stopPropagation();
+      const contestId = btn.getAttribute('data-contest-id');
+      const c = allContests.find(cont => cont.contestId === contestId);
+      if (!c) return;
+
+      const delta = c.netEloDelta || 0;
+      const confirmed = confirm(
+        `Delete contest from ${new Date(c.startedAt).toLocaleDateString()}?\n\nAny Elo change (${delta >= 0 ? '+' : ''}${delta}) will be reverted.`
+      );
+      if (!confirmed) return;
+
+      // Revert Elo
+      if (c.netEloDelta) {
+        allSettings.cpElo = Math.max(100, (allSettings.cpElo || 1500) - c.netEloDelta);
+        await window.Storage.saveSettings(allSettings);
+      }
+
+      // Remove from contests
+      const updatedContests = allContests.filter(cont => cont.contestId !== contestId);
+      await window.Storage.set({ contests: updatedContests });
+
+      // Clean up any remaining upsolve debt for this contest's problems
+      const contestProblemIds = new Set((c.problems || []).map(p => p.problemId));
+      let debt = await window.Storage.getUpsolveDebt();
+      const newDebt = debt.filter(id => !contestProblemIds.has(id));
+      if (newDebt.length !== debt.length) {
+        await window.Storage.setUpsolveDebt(newDebt);
+      }
+
+      await loadData();
+      renderOverview();
+      renderContestsTable();
+      renderProblemsTable();
+      await checkUpsolveDebt();
+      await checkActiveContestBanner();
+    };
   });
 }
 
@@ -864,6 +1095,181 @@ function setupFindMatchButton() {
   };
 }
 
+function calculateDefaultTiers(count, center) {
+  let tiers = [];
+  if (count === 1) {
+    tiers.push(center);
+  } else if (count === 2) {
+    tiers.push(center - 100, center + 100);
+  } else if (count === 3) {
+    tiers.push(center - 200, center, center + 200);
+  } else {
+    tiers.push(center - 200, center - 200); // 2 easy
+    tiers.push(center, center); // 2 medium
+    const remaining = count - 4;
+    for (let i = 0; i < remaining - 1; i++) {
+      tiers.push(center + 200); // hard
+    }
+    if (remaining > 0) {
+      tiers.push(center + 400); // 1 reach
+    }
+  }
+  return tiers;
+}
+
+function findProblemByQuestionId(problems, qId) {
+  if (!qId) return null;
+  const cleaned = qId.trim().toUpperCase();
+  // Match patterns like "1950A", "1950/A", "1950 A", "1950-A", "1950_A"
+  const match = cleaned.match(/^(\d+)\s*[\/\-_\s]?\s*([A-Z0-9]+)$/);
+  if (match) {
+    const cId = parseInt(match[1]);
+    const pIdx = match[2];
+    const found = problems.find(p => p.contestId === cId && String(p.index).toUpperCase() === pIdx);
+    if (found) return found;
+  }
+  const normCleaned = cleaned.replace(/[\s\/\-_]/g, '');
+  return problems.find(p => (String(p.contestId) + String(p.index)).toUpperCase() === normCleaned) || null;
+}
+
+function findProblemByCriteria(problems, customRating, customTag, defaultTierRating, usedIds, selectedProblemIds, eraProblems) {
+  const normTag = customTag ? customTag.trim().toLowerCase() : '';
+  const hasTag = Boolean(normTag);
+  const hasCustomRating = customRating !== null && customRating !== undefined && !isNaN(customRating);
+  const targetRating = hasCustomRating ? customRating : defaultTierRating;
+
+  const matchesTag = (p) => {
+    if (!hasTag) return true;
+    if (!p.tags || !Array.isArray(p.tags)) return false;
+    return p.tags.some(t => {
+      const lower = t.toLowerCase();
+      return lower === normTag || lower.includes(normTag);
+    });
+  };
+
+  const isValid = (p) => p.contestId != null && !isSpecialProblem(p);
+  const isAvailable = (p) => !selectedProblemIds.has(String(p.contestId) + p.index);
+
+  const pools = [
+    { list: eraProblems, checkUsed: true },
+    { list: eraProblems, checkUsed: false },
+    { list: problems, checkUsed: true },
+    { list: problems, checkUsed: false }
+  ];
+
+  const tolerances = hasCustomRating ? [0, 50, 100, 200, 300] : [100, 200, 300];
+
+  for (const pool of pools) {
+    if (!pool.list || pool.list.length === 0) continue;
+    for (const tol of tolerances) {
+      const candidates = pool.list.filter(p => {
+        if (!isValid(p)) return false;
+        if (!isAvailable(p)) return false;
+        if (pool.checkUsed && usedIds.has(String(p.contestId) + p.index)) return false;
+        if (!matchesTag(p)) return false;
+        if (p.rating == null) return false;
+        if (tol === 0) {
+          return p.rating === targetRating;
+        } else {
+          return Math.abs(p.rating - targetRating) <= tol;
+        }
+      });
+
+      if (candidates.length > 0) {
+        return selectBiasedProblem(candidates);
+      }
+    }
+  }
+
+  // If still no problem found, but tag was specified, try any rating matching the tag
+  if (hasTag) {
+    for (const pool of pools) {
+      if (!pool.list || pool.list.length === 0) continue;
+      const candidates = pool.list.filter(p => {
+        if (!isValid(p)) return false;
+        if (!isAvailable(p)) return false;
+        if (pool.checkUsed && usedIds.has(String(p.contestId) + p.index)) return false;
+        return matchesTag(p);
+      });
+      if (candidates.length > 0) {
+        return selectBiasedProblem(candidates);
+      }
+    }
+  }
+
+  // If still no problem found, but custom rating was specified (no tag):
+  if (hasCustomRating && !hasTag) {
+    for (const pool of pools) {
+      if (!pool.list || pool.list.length === 0) continue;
+      const candidates = pool.list.filter(p => {
+        if (!isValid(p)) return false;
+        if (!isAvailable(p)) return false;
+        if (pool.checkUsed && usedIds.has(String(p.contestId) + p.index)) return false;
+        return p.rating != null && Math.abs(p.rating - targetRating) <= 400;
+      });
+      if (candidates.length > 0) {
+        return selectBiasedProblem(candidates);
+      }
+    }
+  }
+
+  return null;
+}
+
+function renderContestProblemSlots() {
+  const container = document.getElementById('contest-problem-slots');
+  if (!container) return;
+
+  const countInput = document.getElementById('create-contest-count');
+  let count = parseInt(countInput ? countInput.value : "7");
+  if (isNaN(count) || count < 1) count = 7;
+  if (count > 26) count = 26;
+
+  const centerOffset = parseInt(document.getElementById('create-contest-center')?.value || "100");
+  const userElo = allSettings?.cpElo ?? 1500;
+  const center = userElo + centerOffset;
+  const tiers = calculateDefaultTiers(count, center);
+
+  // Preserve existing inputs
+  const existingValues = [];
+  for (let i = 0; i < 26; i++) {
+    const rEl = document.getElementById(`slot-rating-${i}`);
+    const tEl = document.getElementById(`slot-tag-${i}`);
+    const qEl = document.getElementById(`slot-qid-${i}`);
+    if (rEl || tEl || qEl) {
+      existingValues[i] = {
+        rating: rEl ? rEl.value : '',
+        tag: tEl ? tEl.value : '',
+        qid: qEl ? qEl.value : ''
+      };
+    }
+  }
+
+  container.innerHTML = '';
+  for (let i = 0; i < count; i++) {
+    const slotLetter = String.fromCharCode(65 + i);
+    const expectedRating = tiers[i] || center;
+    const saved = existingValues[i] || { rating: '', tag: '', qid: '' };
+
+    const row = document.createElement('div');
+    row.className = 'problem-slot-row';
+    row.style.cssText = 'display:flex; gap:10px; align-items:center; background:rgba(0,0,0,0.15); padding:6px 12px; border-radius:4px; border:1px solid rgba(236,232,225,0.05);';
+    row.innerHTML = `
+      <div style="width:36px; font-weight:bold; font-size:15px; color:var(--cyan); text-align:center; font-family:var(--font-mono);">${slotLetter}</div>
+      <div class="form-group" style="flex:1; min-width:100px; margin-bottom:0;">
+        <input type="number" id="slot-rating-${i}" placeholder="Auto (${expectedRating})" value="${saved.rating}" step="100" min="800" max="3500" style="padding:8px; font-size:13px;">
+      </div>
+      <div class="form-group" style="flex:1.5; min-width:140px; margin-bottom:0;">
+        <input type="text" id="slot-tag-${i}" list="cf-tags-list" placeholder="Any tag" value="${saved.tag}" style="padding:8px; font-size:13px;">
+      </div>
+      <div class="form-group" style="flex:1.5; min-width:140px; margin-bottom:0;">
+        <input type="text" id="slot-qid-${i}" placeholder="e.g. 1950A" value="${saved.qid}" style="padding:8px; font-size:13px;">
+      </div>
+    `;
+    container.appendChild(row);
+  }
+}
+
 let generatedContestProblems = [];
 function setupContestCreation() {
   const btnGenerate = document.getElementById('btn-generate-contest');
@@ -874,14 +1280,69 @@ function setupContestCreation() {
   
   if (!btnGenerate) return;
 
+  // Initialize problem slots and bind listeners
+  renderContestProblemSlots();
+  document.getElementById('create-contest-count')?.addEventListener('input', renderContestProblemSlots);
+  document.getElementById('create-contest-center')?.addEventListener('change', renderContestProblemSlots);
+
+  // Apply to all slots button
+  const btnApplyGlobal = document.getElementById('btn-apply-global-filters');
+  if (btnApplyGlobal) {
+    btnApplyGlobal.onclick = () => {
+      const gRating = document.getElementById('create-contest-global-rating')?.value.trim() || '';
+      const gTag = document.getElementById('create-contest-global-tag')?.value.trim() || '';
+      const gQidsRaw = document.getElementById('create-contest-global-qid')?.value.trim() || '';
+      const gQids = gQidsRaw ? gQidsRaw.split(/[\s,]+/).filter(Boolean) : [];
+
+      const count = parseInt(document.getElementById('create-contest-count')?.value || "7");
+      for (let i = 0; i < count; i++) {
+        if (gRating) {
+          const rEl = document.getElementById(`slot-rating-${i}`);
+          if (rEl) rEl.value = gRating;
+        }
+        if (gTag) {
+          const tEl = document.getElementById(`slot-tag-${i}`);
+          if (tEl) tEl.value = gTag;
+        }
+        if (gQids[i]) {
+          const qEl = document.getElementById(`slot-qid-${i}`);
+          if (qEl) qEl.value = gQids[i];
+        }
+      }
+    };
+  }
+
+  // Clear all button
+  const btnClearFilters = document.getElementById('btn-clear-custom-filters');
+  if (btnClearFilters) {
+    btnClearFilters.onclick = () => {
+      const gR = document.getElementById('create-contest-global-rating');
+      if (gR) gR.value = '';
+      const gT = document.getElementById('create-contest-global-tag');
+      if (gT) gT.value = '';
+      const gQ = document.getElementById('create-contest-global-qid');
+      if (gQ) gQ.value = '';
+
+      const count = parseInt(document.getElementById('create-contest-count')?.value || "7");
+      for (let i = 0; i < count; i++) {
+        const rEl = document.getElementById(`slot-rating-${i}`);
+        if (rEl) rEl.value = '';
+        const tEl = document.getElementById(`slot-tag-${i}`);
+        if (tEl) tEl.value = '';
+        const qEl = document.getElementById(`slot-qid-${i}`);
+        if (qEl) qEl.value = '';
+      }
+    };
+  }
+
   const generate = async () => {
     btnGenerate.disabled = true;
     btnGenerate.innerText = "Generating...";
     
     const countInput = document.getElementById('create-contest-count').value;
     const count = parseInt(countInput);
-    if (isNaN(count) || count < 1) {
-      alert("Number of problems must be at least 1.");
+    if (isNaN(count) || count < 1 || count > 26) {
+      alert("Number of problems must be between 1 and 26.");
       btnGenerate.disabled = false;
       btnGenerate.innerText = "Generate Problem Set";
       return;
@@ -891,26 +1352,14 @@ function setupContestCreation() {
     const userElo = allSettings.cpElo ?? 1500;
     const center = userElo + centerOffset;
 
-    let tiers = [];
-    if (count === 1) tiers.push(center);
-    else if (count === 2) tiers.push(center - 100, center + 100);
-    else if (count === 3) tiers.push(center - 200, center, center + 200);
-    else {
-      tiers.push(center - 200, center - 200); // 2 easy
-      tiers.push(center, center); // 2 medium
-      const remaining = count - 4;
-      for (let i = 0; i < remaining - 1; i++) {
-        tiers.push(center + 200); // hard
-      }
-      if (remaining > 0) tiers.push(center + 400); // 1 reach
-    }
+    const tiers = calculateDefaultTiers(count, center);
 
     const overrideInput = document.getElementById('create-contest-override');
     const overrideId = overrideInput ? overrideInput.value.trim() : "";
 
     const problems = await window.CFApi.getProblemsetProblems();
     if (!problems) {
-      alert("Failed to load problemset.");
+      alert("Failed to load problemset. Please check your internet connection.");
       btnGenerate.disabled = false;
       btnGenerate.innerText = "Generate Problem Set";
       return;
@@ -926,6 +1375,37 @@ function setupContestCreation() {
       }
       generatedContestProblems.sort((a,b) => a.index.localeCompare(b.index));
     } else {
+      const globalRatingStr = (document.getElementById('create-contest-global-rating')?.value || '').trim();
+      const globalTag = (document.getElementById('create-contest-global-tag')?.value || '').trim();
+      const globalQidsRaw = (document.getElementById('create-contest-global-qid')?.value || '').trim();
+      const globalQids = globalQidsRaw ? globalQidsRaw.split(/[\s,]+/).filter(Boolean) : [];
+
+      const slotConfigs = [];
+      let anyCustomInput = Boolean(globalRatingStr || globalTag || globalQids.length > 0);
+
+      for (let i = 0; i < count; i++) {
+        const slotRatingStr = (document.getElementById(`slot-rating-${i}`)?.value || '').trim();
+        const slotTag = (document.getElementById(`slot-tag-${i}`)?.value || '').trim();
+        const slotQid = (document.getElementById(`slot-qid-${i}`)?.value || '').trim();
+
+        const qid = slotQid || globalQids[i] || '';
+        const ratingVal = slotRatingStr || globalRatingStr;
+        const rating = ratingVal ? parseInt(ratingVal) : null;
+        const tag = slotTag || globalTag || '';
+
+        if (qid || ratingVal || tag) {
+          anyCustomInput = true;
+        }
+
+        slotConfigs.push({
+          slotLetter: String.fromCharCode(65 + i),
+          qid,
+          rating,
+          tag,
+          tierRating: tiers[i] || center
+        });
+      }
+
       const solvedCache = await window.Storage.getSolvedCache();
       const matchedIds = await window.Storage.getMatchedProblemIds();
       const usedIds = new Set([
@@ -933,65 +1413,130 @@ function setupContestCreation() {
         ...matchedIds
       ]);
 
-      const allEligible = problems.filter(p => p.contestId != null && !usedIds.has(String(p.contestId) + p.index) && !(p.tags && p.tags.includes('special problem')));
-      if (allEligible.length === 0) {
-        alert("No eligible problems found.");
-        btnGenerate.disabled = false;
-        btnGenerate.innerText = "Generate Problem Set";
-        return;
-      }
-      
-      const anchorContestId = allEligible[Math.floor(Math.random() * allEligible.length)].contestId;
-      const eraProblems = problems.filter(p => p.contestId != null && Math.abs(p.contestId - anchorContestId) <= 250);
+      const allEligible = problems.filter(p => p.contestId != null && !usedIds.has(String(p.contestId) + p.index) && !isSpecialProblem(p));
+      const fallbackList = allEligible.length > 0 ? allEligible : problems.filter(p => p.contestId != null && !isSpecialProblem(p));
+      const anchorContestId = selectBiasedProblem(fallbackList).contestId;
+      const eraProblems = problems.filter(p => p.contestId != null && !isSpecialProblem(p) && Math.abs(p.contestId - anchorContestId) <= 250);
 
       const genericTags = new Set(["implementation", "math", "greedy", "brute force", "constructive algorithms", "sortings"]);
       const tagCounts = {};
 
       generatedContestProblems = [];
-      for (const targetRating of tiers) {
-        let eligible = eraProblems.filter(p =>
-          Math.abs(p.rating - targetRating) <= 100 &&
-          !usedIds.has(String(p.contestId) + p.index) &&
-          !generatedContestProblems.some(sel => String(sel.contestId) + sel.index === String(p.contestId) + p.index) &&
-          !(p.tags && p.tags.includes('special problem')) &&
-          (!p.tags || !p.tags.some(t => !genericTags.has(t) && (tagCounts[t] || 0) >= 2))
-        );
+      const selectedProblemIds = new Set();
 
-        if (eligible.length === 0) {
-          eligible = eraProblems.filter(p =>
-            Math.abs(p.rating - targetRating) <= 300 &&
+      for (let i = 0; i < count; i++) {
+        const config = slotConfigs[i];
+        let selected = null;
+
+        // 1. Question ID if provided, overrides others
+        if (config.qid) {
+          selected = findProblemByQuestionId(problems, config.qid);
+          if (!selected) {
+            alert(`Problem not found for Question ID "${config.qid}" (Slot ${config.slotLetter}). Please verify the contest ID and index (e.g. 1950A or 1950/A).`);
+            btnGenerate.disabled = false;
+            btnGenerate.innerText = "Generate Problem Set";
+            return;
+          }
+          const id = String(selected.contestId) + selected.index;
+          if (selectedProblemIds.has(id)) {
+            alert(`Duplicate problem detected: ${id} is selected multiple times (Slot ${config.slotLetter}).`);
+            btnGenerate.disabled = false;
+            btnGenerate.innerText = "Generate Problem Set";
+            return;
+          }
+        } 
+        // 2. Custom criteria: Rating, Tag, or Rating + Tag combined
+        else if (config.rating !== null || config.tag !== '') {
+          selected = findProblemByCriteria(
+            problems,
+            config.rating,
+            config.tag,
+            config.tierRating,
+            usedIds,
+            selectedProblemIds,
+            eraProblems
+          );
+
+          if (!selected) {
+            const desc = [
+              config.rating !== null ? `Rating ${config.rating}` : '',
+              config.tag !== '' ? `Tag "${config.tag}"` : ''
+            ].filter(Boolean).join(' + ');
+
+            alert(`Could not find a problem for Slot ${config.slotLetter} matching ${desc}. Please try adjusting or broadening your criteria.`);
+            btnGenerate.disabled = false;
+            btnGenerate.innerText = "Generate Problem Set";
+            return;
+          }
+        } 
+        // 3. All left blank: Standard way of problem generation
+        else {
+          const targetRating = config.tierRating;
+          let eligible = eraProblems.filter(p =>
+            Math.abs(p.rating - targetRating) <= 100 &&
             !usedIds.has(String(p.contestId) + p.index) &&
-            !generatedContestProblems.some(sel => String(sel.contestId) + sel.index === String(p.contestId) + p.index) &&
-            !(p.tags && p.tags.includes('special problem')) &&
+            !selectedProblemIds.has(String(p.contestId) + p.index) &&
+            !isSpecialProblem(p) &&
             (!p.tags || !p.tags.some(t => !genericTags.has(t) && (tagCounts[t] || 0) >= 2))
           );
-        }
 
-        if (eligible.length === 0) {
-          eligible = problems.filter(p =>
-            Math.abs(p.rating - targetRating) <= 300 &&
-            !usedIds.has(String(p.contestId) + p.index) &&
-            !generatedContestProblems.some(sel => String(sel.contestId) + sel.index === String(p.contestId) + p.index) &&
-            !(p.tags && p.tags.includes('special problem'))
-          );
-        }
+          if (eligible.length === 0) {
+            eligible = eraProblems.filter(p =>
+              Math.abs(p.rating - targetRating) <= 300 &&
+              !usedIds.has(String(p.contestId) + p.index) &&
+              !selectedProblemIds.has(String(p.contestId) + p.index) &&
+              !isSpecialProblem(p) &&
+              (!p.tags || !p.tags.some(t => !genericTags.has(t) && (tagCounts[t] || 0) >= 2))
+            );
+          }
 
-        if (eligible.length > 0) {
-          const selected = eligible[Math.floor(Math.random() * eligible.length)];
-          generatedContestProblems.push(selected);
-          usedIds.add(String(selected.contestId) + selected.index);
-          
-          if (selected.tags) {
-            selected.tags.forEach(t => {
-              if (!genericTags.has(t)) {
-                tagCounts[t] = (tagCounts[t] || 0) + 1;
-              }
-            });
+          if (eligible.length === 0) {
+            eligible = problems.filter(p =>
+              Math.abs(p.rating - targetRating) <= 300 &&
+              !usedIds.has(String(p.contestId) + p.index) &&
+              !selectedProblemIds.has(String(p.contestId) + p.index) &&
+              !isSpecialProblem(p)
+            );
+          }
+
+          if (eligible.length === 0) {
+            eligible = problems.filter(p =>
+              p.contestId != null &&
+              !selectedProblemIds.has(String(p.contestId) + p.index) &&
+              !isSpecialProblem(p)
+            );
+          }
+
+          if (eligible.length > 0) {
+            selected = selectBiasedProblem(eligible);
+          } else {
+            alert(`Could not find a suitable problem for Slot ${config.slotLetter}.`);
+            btnGenerate.disabled = false;
+            btnGenerate.innerText = "Generate Problem Set";
+            return;
           }
         }
+
+        const probId = String(selected.contestId) + selected.index;
+        selectedProblemIds.add(probId);
+        usedIds.add(probId);
+        generatedContestProblems.push(selected);
+
+        if (selected.tags) {
+          selected.tags.forEach(t => {
+            if (!genericTags.has(t)) {
+              tagCounts[t] = (tagCounts[t] || 0) + 1;
+            }
+          });
+        }
       }
-      
-      generatedContestProblems.sort(() => Math.random() - 0.5);
+
+      // If NO custom input was provided across the whole contest,
+      // shuffle problems like standard generation.
+      // If ANY custom input was provided, preserve the slot order (A, B, C...).
+      if (!anyCustomInput) {
+        generatedContestProblems.sort(() => Math.random() - 0.5);
+      }
     }
 
     const countToRender = overrideId ? generatedContestProblems.length : count;
@@ -1084,4 +1629,119 @@ function setupContestCreation() {
 
     chrome.tabs.create({ url: chrome.runtime.getURL('contest/contest.html') });
   };
+}
+
+async function repairContestsAndElo() {
+  const contests = await window.Storage.getAllContests();
+  if (!contests || contests.length === 0) return false;
+
+  const allSessions = await window.Storage.getSessions();
+  let settings = await window.Storage.getSettings();
+  let upsolveDebt = await window.Storage.getUpsolveDebt();
+
+  let modified = false;
+  let totalEloAdjustment = 0;
+  let debtModified = false;
+
+  for (const c of contests) {
+    let needsRepair = false;
+
+    for (const p of c.problems) {
+      const s = allSessions.find(sess =>
+        sess.problemId === p.problemId &&
+        (sess.sessionId === p.sessionId || sess.mode === "contest" || (sess.startedAt >= c.startedAt - 600000 && sess.startedAt <= (c.endedAt || Date.now()) + 600000))
+      );
+      const isAc = s && (s.status === "ac" || s.submissions?.some(sub => sub.verdict === "OK"));
+      if (isAc && (p.verdict !== "ac" || p.sqi == null || p.sqi === 0)) {
+        needsRepair = true;
+        break;
+      }
+      if (p.sqi == null && p.verdict === "ac") {
+        needsRepair = true;
+        break;
+      }
+    }
+
+    if (needsRepair) {
+      const oldContestDelta = c.netEloDelta || 0;
+      const baseElo = (settings.cpElo || 1500) - oldContestDelta;
+
+      let newTotalDelta = 0;
+      const streakMult = window.Elo ? window.Elo.getStreakMultiplier(settings.eloStreak) : 1;
+      const K = window.Elo ? window.Elo.getKFactor(settings.totalSessions, streakMult, "contest") : 32;
+
+      for (const p of c.problems) {
+        let s = p.sessionId ? allSessions.find(sess => sess.sessionId === p.sessionId) : null;
+        if (!s) {
+          s = allSessions.slice().reverse().find(sess =>
+            sess.problemId === p.problemId &&
+            (sess.mode === "contest" || (sess.startedAt >= c.startedAt - 600000 && sess.startedAt <= (c.endedAt || Date.now()) + 600000))
+          );
+          if (s) p.sessionId = s.sessionId;
+        }
+
+        const isAc = s && (s.status === "ac" || s.submissions?.some(sub => sub.verdict === "OK"));
+
+        if (isAc) {
+          p.verdict = "ac";
+          if (s.sqi == null && window.computeSQI) {
+            const sqiRes = window.computeSQI(s, allSessions);
+            s.sqi = sqiRes.sqi;
+            await window.Storage.updateSessionInStorage(s);
+          }
+          p.sqi = s.sqi ?? 75;
+          if (!p.totalActiveTime || p.totalActiveTime === 0) {
+            p.totalActiveTime = (s.endedAt && s.startedAt) ? (s.endedAt - s.startedAt) : 0;
+          }
+          if (upsolveDebt.includes(p.problemId)) {
+            upsolveDebt = upsolveDebt.filter(id => id !== p.problemId);
+            debtModified = true;
+          }
+        } else if (s && (s.status === "abandoned" || s.status === "gave_up")) {
+          p.verdict = s.status;
+          p.sqi = s.sqi ?? 40;
+        } else {
+          p.verdict = "abandoned";
+          p.sqi = p.sqi != null ? p.sqi : 0;
+        }
+
+        if (window.Elo) {
+          const actualScore = window.Elo.getActualScore(p.sqi ?? 0);
+          const problemElo = window.Elo.computeProblemElo(p.problemRating, allSessions, p.problemId);
+          const { delta } = window.Elo.computeEloDelta(baseElo, problemElo, actualScore, K, p.sqi ?? 0);
+          p.eloDelta = delta;
+          newTotalDelta += p.eloDelta;
+        }
+      }
+
+      const solvedProblems = c.problems.filter(p => p.verdict === "ac" && p.sqi !== null);
+      const totalWeight = solvedProblems.reduce((sum, p) => sum + (p.problemRating || 1500), 0);
+      c.weightedSQI = totalWeight > 0
+        ? Math.round((solvedProblems.reduce((sum, p) => sum + p.sqi * (p.problemRating || 1500), 0) / totalWeight) * 10) / 10
+        : 0;
+
+      c.netEloDelta = newTotalDelta;
+      c.status = "completed";
+
+      const totalProblemTime = c.problems.reduce((sum, p) => sum + (p.totalActiveTime || 0), 0);
+      if (totalProblemTime > 0) {
+        c.totalActiveTime = totalProblemTime;
+      }
+
+      totalEloAdjustment += (newTotalDelta - oldContestDelta);
+      modified = true;
+    }
+  }
+
+  if (modified) {
+    const updatedElo = Math.max(800, (settings.cpElo || 1500) + totalEloAdjustment);
+    settings.cpElo = updatedElo;
+    await window.Storage.saveSettings(settings);
+    await window.Storage.set({ contests });
+    if (debtModified) {
+      await window.Storage.setUpsolveDebt(upsolveDebt);
+    }
+    return true;
+  }
+  return false;
 }

@@ -49,8 +49,8 @@ function computeSQI(session, allPriorSessions) {
   const { score: speedScore } = computeSpeedScore(solveTime, baseline);
 
   const weights = session.mode === "contest" 
-    ? { speed: 0.25, independence: 0.10, logic: 0.25, implementation: 0.40 }
-    : { speed: 0.35, independence: 0.35, logic: 0.15, implementation: 0.15 };
+    ? { speed: 0.55, independence: 0, logic: 0.15, implementation: 0.30 }
+    : { speed: 0.55, independence: 0.15, logic: 0.15, implementation: 0.15 };
 
   let independenceScore;
   if (session.status === "gave_up" && session.editorialOpened) {

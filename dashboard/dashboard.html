@@ -27,6 +27,16 @@
     <div id="upsolve-debt-banner" style="display:none; background: var(--val-red); color: white; padding: 15px; margin: 20px; border-radius: 8px; font-weight: bold; text-align: center;">
       <div>UPSOLVE DEBT LOCKOUT: You have <span id="debt-count"></span> unresolved problems. You must upsolve them in Practice Mode before starting new sessions or contests.</div>
     </div>
+    <div id="active-contest-banner" style="display:none; background: rgba(0, 255, 194, 0.12); border: 1px solid var(--cyan); color: var(--text-main); padding: 14px 20px; margin: 20px; border-radius: 8px; font-family: var(--font-mono); align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 15px;">
+      <div>
+        <span style="color: var(--cyan); font-weight: bold; font-size: 15px;">⚡ ACTIVE CONTEST IN PROGRESS</span>
+        <span id="active-contest-banner-info" style="margin-left: 15px; color: var(--text-muted); font-size: 13px;"></span>
+      </div>
+      <div style="display: flex; gap: 10px;">
+        <button id="btn-banner-resume-contest" class="btn" style="padding: 6px 16px; font-size: 13px; background: var(--cyan); color: var(--bg-base); width: auto;">Resume Contest</button>
+        <button id="btn-banner-discard-contest" class="btn btn-secondary" style="padding: 6px 16px; font-size: 13px; background: var(--val-red); color: white; border: none; width: auto;">Discard Contest (No Penalty)</button>
+      </div>
+    </div>
 
     <main>
       <!-- OVERVIEW TAB -->
@@ -192,6 +202,100 @@
               <input type="number" id="create-contest-override" placeholder="Enter Contest ID (e.g. 1950)" style="width:100%;">
             </div>
           </div>
+
+          <!-- Problem Customization Section -->
+          <div id="contest-custom-section" style="margin-bottom:15px; background:rgba(0,0,0,0.2); border:1px solid rgba(236,232,225,0.1); border-radius:6px; padding:16px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; flex-wrap:wrap; gap:8px;">
+              <span style="font-weight:600; font-size:13px; color:var(--text-primary); text-transform:uppercase; letter-spacing:1px; font-family:var(--font-mono);">
+                Problem Customization (Optional)
+              </span>
+              <span style="font-size:11px; color:var(--text-muted); font-family:var(--font-mono);">
+                Blank = Standard Generation &bull; ID overrides Rating &amp; Tag
+              </span>
+            </div>
+
+            <!-- Global / Batch Customization -->
+            <div style="background:rgba(255,255,255,0.02); border:1px solid rgba(236,232,225,0.06); border-radius:4px; padding:12px; margin-bottom:14px;">
+              <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; flex-wrap:wrap; gap:8px;">
+                <span style="font-size:11px; font-weight:600; color:var(--cyan); text-transform:uppercase; letter-spacing:0.8px; font-family:var(--font-mono);">
+                  Apply to All Problems (Global Defaults)
+                </span>
+                <div style="display:flex; gap:8px;">
+                  <button type="button" id="btn-apply-global-filters" class="btn btn-secondary" style="font-size:11px; padding:4px 10px; height:auto;">Apply to Slots</button>
+                  <button type="button" id="btn-clear-custom-filters" class="btn btn-secondary" style="font-size:11px; padding:4px 10px; height:auto;">Clear All</button>
+                </div>
+              </div>
+              <div style="display:flex; gap:12px; flex-wrap:wrap;">
+                <div class="form-group" style="flex:1; min-width:140px; margin-bottom:0;">
+                  <label>Rating</label>
+                  <input type="number" id="create-contest-global-rating" placeholder="e.g. 1500 (blank = auto)" step="100" min="800" max="3500">
+                </div>
+                <div class="form-group" style="flex:1.5; min-width:160px; margin-bottom:0;">
+                  <label>Tag</label>
+                  <input type="text" id="create-contest-global-tag" list="cf-tags-list" placeholder="e.g. dp, greedy (blank = any)">
+                </div>
+                <div class="form-group" style="flex:2; min-width:200px; margin-bottom:0;">
+                  <label>Question ID(s)</label>
+                  <input type="text" id="create-contest-global-qid" placeholder="e.g. 1950A, 1950B, 1950C">
+                </div>
+              </div>
+            </div>
+
+            <!-- Individual Problem Slots -->
+            <div>
+              <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px; padding:0 8px;">
+                <span style="font-size:11px; font-weight:600; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.8px; font-family:var(--font-mono);">
+                  Individual Problem Slots
+                </span>
+              </div>
+              <div id="contest-problem-slots-header" style="display:flex; gap:10px; align-items:center; padding:4px 12px; font-size:11px; font-family:var(--font-mono); color:var(--text-muted); text-transform:uppercase; letter-spacing:0.5px;">
+                <div style="width:36px; text-align:center;">Slot</div>
+                <div style="flex:1; min-width:100px;">Rating</div>
+                <div style="flex:1.5; min-width:140px;">Tag</div>
+                <div style="flex:1.5; min-width:140px;">Question ID <span style="font-size:9px; color:var(--cyan);">(Overrides others)</span></div>
+              </div>
+              <div id="contest-problem-slots" style="display:flex; flex-direction:column; gap:6px;">
+                <!-- Populated dynamically by JS -->
+              </div>
+            </div>
+          </div>
+
+          <datalist id="cf-tags-list">
+            <option value="implementation">
+            <option value="math">
+            <option value="greedy">
+            <option value="dp">
+            <option value="data structures">
+            <option value="brute force">
+            <option value="constructive algorithms">
+            <option value="graphs">
+            <option value="sortings">
+            <option value="binary search">
+            <option value="dfs and similar">
+            <option value="trees">
+            <option value="strings">
+            <option value="number theory">
+            <option value="combinatorics">
+            <option value="two pointers">
+            <option value="geometry">
+            <option value="bitmasks">
+            <option value="probabilities">
+            <option value="dsu">
+            <option value="shortest paths">
+            <option value="divide and conquer">
+            <option value="hashing">
+            <option value="games">
+            <option value="flows">
+            <option value="interactive">
+            <option value="matrices">
+            <option value="string suffix structures">
+            <option value="fft">
+            <option value="graph matchings">
+            <option value="ternary search">
+            <option value="meet-in-the-middle">
+            <option value="2-sat">
+          </datalist>
+
           <button id="btn-generate-contest" class="btn">Generate Problem Set</button>
 
           <div id="contest-preview" style="display:none; margin-top:20px; border-top:1px solid rgba(236,232,225,0.1); padding-top:20px;">
@@ -205,7 +309,10 @@
           </div>
         </div>
 
-        <h3 style="margin-top:30px;">Past Contests</h3>
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-top:30px; margin-bottom:10px;">
+          <h3 style="margin:0;">Past Contests</h3>
+          <button class="btn btn-secondary" id="btn-recalc-contests" style="font-size:12px; padding:6px 14px;">Recalculate Contest Scores</button>
+        </div>
         <table class="data-table" id="contests-table">
           <thead>
             <tr>
@@ -283,6 +390,15 @@
           <div style="display:flex; gap:8px;">
             <button class="btn btn-secondary" id="btn-sync-history">Full Sync</button>
             <span id="sync-status" style="font-size:12px; color:var(--text-muted); align-self:center;"></span>
+          </div>
+        </div>
+        <div class="form-group">
+          <label>Import / Export Data</label>
+          <div style="display:flex; gap:8px;">
+            <button class="btn btn-secondary" id="btn-export-data">Export</button>
+            <button class="btn btn-secondary" id="btn-import-data">Import</button>
+            <input type="file" id="import-file-input" style="display:none" accept=".json">
+            <span id="import-export-status" style="font-size:12px; color:var(--text-muted); align-self:center;"></span>
           </div>
         </div>
         <div class="modal-actions">

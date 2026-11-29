@@ -20,10 +20,11 @@
       
       <div class="sidebar-footer">
         <div id="solved-count">Solved: 0/0</div>
-        <div style="display: flex; gap: 10px;">
+        <div style="display: flex; gap: 10px; margin-bottom: 8px;">
           <button id="btn-pause-contest" class="btn btn-secondary">Pause</button>
           <button id="btn-end-early" class="btn btn-danger">End Early</button>
         </div>
+        <button id="btn-discard-contest" class="btn btn-secondary" style="font-size: 14px; padding: 6px 12px; color: var(--text-muted); border: 1px solid rgba(236,232,225,0.2);">Discard Contest (No Penalty)</button>
       </div>
     </div>
     <div class="main-content">
@@ -38,6 +39,7 @@
     <!-- populated by js when contest ends -->
   </div>
 
+  <script src="../utils/cf-api.js"></script>
   <script src="../utils/storage.js"></script>
   <script src="../utils/sqi.js"></script>
   <script src="../utils/elo.js"></script>

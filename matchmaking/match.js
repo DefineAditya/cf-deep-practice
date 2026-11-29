@@ -9,6 +9,48 @@ document.addEventListener('DOMContentLoaded', async () => {
   await runMatchmaking();
 });
 
+function isSpecialProblem(p) {
+  if (!p) return false;
+  if (p.tags && Array.isArray(p.tags)) {
+    for (const t of p.tags) {
+      const lower = t.toLowerCase();
+      if (lower.startsWith('*') || lower.includes('special')) {
+        return true;
+      }
+    }
+  }
+  if (p.name) {
+    const nameLower = p.name.toLowerCase();
+    if (nameLower.includes('april fool') || nameLower.includes('kotlin hero') || nameLower.includes('q#')) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function selectBiasedProblem(problems) {
+  if (!problems || problems.length === 0) return null;
+  if (problems.length === 1) return problems[0];
+
+  let totalWeight = 0;
+  const weights = new Float64Array(problems.length);
+  for (let i = 0; i < problems.length; i++) {
+    const cId = Math.max(1, problems[i].contestId || 1);
+    const w = Math.pow(cId, 2.5);
+    weights[i] = w;
+    totalWeight += w;
+  }
+
+  let r = Math.random() * totalWeight;
+  for (let i = 0; i < problems.length; i++) {
+    r -= weights[i];
+    if (r <= 0) {
+      return problems[i];
+    }
+  }
+  return problems[problems.length - 1];
+}
+
 async function findMatchmakingProblem(userElo) {
   const problems = await window.CFApi.getProblemsetProblems();
   if (!problems) return null;
@@ -29,7 +71,7 @@ async function findMatchmakingProblem(userElo) {
     p.rating <= maxRating &&
     !excluded.has(String(p.contestId) + p.index) &&
     p.contestId != null &&
-    !(p.tags && p.tags.includes('special problem'))
+    !isSpecialProblem(p)
   );
 
   const allSessions = await window.Storage.getSessions();
@@ -64,7 +106,7 @@ async function findMatchmakingProblem(userElo) {
     return findMatchmakingProblemWidened(problems, userElo, excluded, 1, bottomTags);
   }
 
-  return eligible[Math.floor(Math.random() * eligible.length)];
+  return selectBiasedProblem(eligible);
 }
 
 function findMatchmakingProblemWidened(problems, userElo, excluded, attempt, bottomTags = new Set()) {
@@ -77,7 +119,7 @@ function findMatchmakingProblemWidened(problems, userElo, excluded, attempt, bot
     p.rating <= (userElo + 200 + expansion) &&
     !excluded.has(String(p.contestId) + p.index) &&
     p.contestId != null &&
-    !(p.tags && p.tags.includes('special problem'))
+    !isSpecialProblem(p)
   );
 
   if (bottomTags.size > 0) {
@@ -89,7 +131,7 @@ function findMatchmakingProblemWidened(problems, userElo, excluded, attempt, bot
     return findMatchmakingProblemWidened(problems, userElo, excluded, attempt + 1, bottomTags);
   }
 
-  return eligible[Math.floor(Math.random() * eligible.length)];
+  return selectBiasedProblem(eligible);
 }
 
 async function runMatchmaking() {

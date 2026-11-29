@@ -109,15 +109,12 @@ async function init() {
       
       if (changes.active_contest) {
         const newContest = changes.active_contest.newValue;
+        currentContest = newContest || null;
         if (newContest && newContest.status === "in_progress" && newContest.isPaused) {
-          currentContest = newContest;
           currentSession = null;
           hideProblemElements();
           renderPausedBanner();
           return;
-        } else if (newContest && !newContest.isPaused && currentContest && currentContest.isPaused) {
-          // Unpaused, page will be reloaded or re-rendered when active_session is set shortly
-          currentContest = newContest;
         }
       }
       
@@ -732,9 +729,23 @@ async function completeSession(status) {
     }
   }
   
-  if (currentContest) {
+  const latestContest = await window.Storage.getActiveContest();
+  if (latestContest && latestContest.status === "in_progress") {
+    currentContest = latestContest;
     const p = currentContest.problems.find(prob => prob.problemId === currentSession.problemId);
-    if (p) p.verdict = status;
+    if (p) {
+      p.verdict = status;
+      p.sqi = currentSession.sqi;
+      p.sessionId = currentSession.sessionId;
+      const now = Date.now();
+      const openInterval = p.timerIntervals?.find(i => i.endedAt === null);
+      if (openInterval) {
+        openInterval.endedAt = now;
+      }
+      p.totalActiveTime = (p.timerIntervals || [])
+        .filter(i => i.endedAt !== null)
+        .reduce((sum, i) => sum + (i.endedAt - i.startedAt), 0);
+    }
     await window.Storage.saveActiveContest(currentContest);
   }
 
