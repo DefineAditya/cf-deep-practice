@@ -30,6 +30,43 @@ const CFApi = {
     return this._fetch(`user.status?handle=${encodeURIComponent(handle)}&count=${count}`);
   },
 
+  async getUserInfo(handle) {
+    if (!handle) return null;
+    const res = await this._fetch(`user.info?handles=${encodeURIComponent(handle)}`);
+    return (res && res.length > 0) ? res[0] : null;
+  },
+
+  async getUserRating(handle) {
+    if (!handle) return null;
+    return this._fetch(`user.rating?handle=${encodeURIComponent(handle)}`);
+  },
+
+  async getContestList() {
+    return new Promise((resolve) => {
+      chrome.storage.local.get(["cf_contest_list_cache"], async (data) => {
+        const cache = data.cf_contest_list_cache;
+        const now = Date.now();
+        if (cache && cache.cachedAt && now - cache.cachedAt < 24 * 60 * 60 * 1000) {
+          resolve(cache.contests);
+          return;
+        }
+
+        const contests = await this._fetch(`contest.list?gym=false`);
+        if (contests && Array.isArray(contests)) {
+          chrome.storage.local.set({
+            cf_contest_list_cache: {
+              cachedAt: now,
+              contests
+            }
+          });
+          resolve(contests);
+        } else {
+          resolve(cache ? cache.contests : null);
+        }
+      });
+    });
+  },
+
   async getProblemsetProblems() {
     return new Promise((resolve) => {
       chrome.storage.local.get(["cf_problemset_cache"], async (data) => {

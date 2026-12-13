@@ -2,11 +2,12 @@ function computeProblemElo(cfRating, allPriorSessions, problemId) {
   if (!cfRating) return 1500;
 
   let problemElo = cfRating;
+  const targetRating = Math.round(cfRating / 100) * 100;
 
   const band = allPriorSessions.filter(s =>
     s.status === "ac" &&
     s.problemRating !== null &&
-    Math.abs(s.problemRating - cfRating) <= 100
+    Math.abs(s.problemRating - targetRating) <= 100
   );
 
   if (band.length >= 5) {

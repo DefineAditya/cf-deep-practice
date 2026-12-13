@@ -763,13 +763,33 @@ function renderContestSummary(contest, newElo, oldElo) {
         <div class="elo-bar-inner" id="summary-elo-bar" style="background:${rank.color}; box-shadow:0 0 10px ${rank.glow}"></div>
       </div>
     </div>
-    <div style="text-align: center; margin-top: 30px;">
-      <button class="btn btn-primary" id="btn-back-dashboard">Back to Dashboard</button>
+    <div style="text-align: center; margin-top: 30px; display: flex; justify-content: center; gap: 15px;">
+      <button class="btn btn-secondary" id="btn-export-debrief" style="width: auto; font-size: 16px; padding: 10px 24px;">Copy Debrief Markdown</button>
+      <button class="btn btn-primary" id="btn-back-dashboard" style="width: auto; font-size: 16px; padding: 10px 24px;">Back to Dashboard</button>
     </div>
   `;
   
   document.getElementById('btn-back-dashboard').addEventListener('click', () => {
     chrome.tabs.create({ url: chrome.runtime.getURL('dashboard/dashboard.html') });
+  });
+
+  document.getElementById('btn-export-debrief').addEventListener('click', async () => {
+    const btn = document.getElementById('btn-export-debrief');
+    const allSessions = await window.Storage.getSessions();
+    let md = '| Problem | Rating | Think | Implement | Debug | Non-OK |\n';
+    md += '|---|---|---|---|---|---|\n';
+    for (const p of contest.problems) {
+      const sess = allSessions.find(s => s.sessionId === p.sessionId || s.problemId === p.problemId);
+      const rating = p.problemRating || '-';
+      const think = sess && sess.thinkMs != null ? Math.round(sess.thinkMs / 60000) : Math.round((p.totalActiveTime || 0) / 60000);
+      const impl = sess && sess.implementMs != null ? Math.round(sess.implementMs / 60000) : '-';
+      const dbg = sess && sess.debugMs != null ? Math.round(sess.debugMs / 60000) : 0;
+      const nonOk = sess && sess.nonOkCount != null ? sess.nonOkCount : (sess?.submissions?.filter(s => s.verdict !== 'OK')?.length || 0);
+      md += `| ${p.slot} | ${rating} | ${think} | ${impl} | ${dbg} | ${nonOk} |\n`;
+    }
+    await navigator.clipboard.writeText(md);
+    btn.innerText = 'Copied to Clipboard!';
+    setTimeout(() => { btn.innerText = 'Copy Debrief Markdown'; }, 2000);
   });
   
   setTimeout(() => {

@@ -1,12 +1,35 @@
-importScripts('../utils/storage.js', '../utils/cf-api.js', '../utils/elo.js', '../utils/sqi.js');
+importScripts(
+  '../utils/storage.js',
+  '../utils/cf-api.js',
+  '../utils/elo.js',
+  '../utils/sqi.js',
+  '../utils/timing.js',
+  '../utils/cold.js',
+  '../utils/revisit.js',
+  '../utils/ledger.js'
+);
+
+async function updateRevisitBadge() {
+  try {
+    const queue = await Storage.getRevisitQueue();
+    const badge = Revisit.computeBadgeState(queue);
+    await chrome.action.setBadgeText({ text: badge.text });
+    if (badge.color) {
+      await chrome.action.setBadgeBackgroundColor({ color: badge.color });
+    }
+  } catch (err) {
+    console.error("Failed to update revisit badge", err);
+  }
+}
 
 chrome.runtime.onInstalled.addListener(async (details) => {
   await Storage.initializeDefaults();
+  await updateRevisitBadge();
   
   if (details.reason === "update") {
     const data = await chrome.storage.local.get(["schema_version"]);
-    if (data.schema_version < 1) {
-      await chrome.storage.local.set({ schema_version: 1 });
+    if (data.schema_version < 2) {
+      await chrome.storage.local.set({ schema_version: 2 });
     }
   }
 
@@ -20,14 +43,27 @@ chrome.runtime.onInstalled.addListener(async (details) => {
     periodInMinutes: 30
   });
   Storage.getSettings().then(s => {
-    if (s.cfHandle) refreshSolveHistoryDelta(s.cfHandle);
+    if (s.cfHandle) {
+      refreshSolveHistoryDelta(s.cfHandle);
+      syncContestLedger(s.cfHandle);
+    }
   });
 });
 
-chrome.runtime.onStartup.addListener(() => {
+chrome.runtime.onStartup.addListener(async () => {
+  await updateRevisitBadge();
   Storage.getSettings().then(s => {
-    if (s.cfHandle) refreshSolveHistoryDelta(s.cfHandle);
+    if (s.cfHandle) {
+      refreshSolveHistoryDelta(s.cfHandle);
+      syncContestLedger(s.cfHandle);
+    }
   });
+});
+
+chrome.storage.onChanged.addListener((changes, namespace) => {
+  if (namespace === "local" && changes.revisit_queue) {
+    updateRevisitBadge();
+  }
 });
 
 async function checkEloDecay() {
@@ -70,7 +106,10 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
     await checkEloDecay();
   } else if (alarm.name === "solve_history_sync") {
     const s = await Storage.getSettings();
-    if (s.cfHandle) await refreshSolveHistoryDelta(s.cfHandle);
+    if (s.cfHandle) {
+      await refreshSolveHistoryDelta(s.cfHandle);
+      await syncContestLedger(s.cfHandle);
+    }
   } else if (alarm.name === "contest_end") {
     chrome.tabs.query({ url: "*://*/contest/contest.html*" }, (tabs) => {
       for (const tab of tabs) {
@@ -141,17 +180,83 @@ async function refreshSolveHistoryDelta(handle) {
 
 async function checkRevisitQueue() {
   const queue = await Storage.getRevisitQueue();
-  const today = new Date().toISOString().split('T')[0];
-  
-  for (const item of queue) {
-    if (item.nextRevisitDate <= today) {
-      chrome.notifications.create({
-        type: "basic",
-        iconUrl: "../icons/icon128.png",
-        title: "CF Deep Practice — Revisit Due",
-        message: `Time to revisit: ${item.problemName || item.problemId}`
-      });
+  const settings = await Storage.getSettings();
+  const notifResult = Revisit.shouldSendNotification(queue, settings.lastRevisitNotificationDate);
+  if (notifResult.shouldNotify && notifResult.notification) {
+    chrome.notifications.create({
+      type: "basic",
+      iconUrl: "../icons/icon128.png",
+      title: notifResult.notification.title,
+      message: notifResult.notification.message
+    });
+    settings.lastRevisitNotificationDate = notifResult.todayIso;
+    await Storage.saveSettings(settings);
+  }
+  await updateRevisitBadge();
+}
+
+let isLedgerSyncing = false;
+async function syncContestLedger(handle) {
+  if (isLedgerSyncing) return;
+  if (!handle) {
+    const s = await Storage.getSettings();
+    handle = s.cfHandle;
+    if (!handle) return;
+  }
+
+  isLedgerSyncing = true;
+  try {
+    const ledger = await Storage.getContestLedger();
+    const ratingRows = await CFApi.getUserRating(handle) || [];
+    const contestList = await CFApi.getContestList() || [];
+    const contestMap = new Map();
+    for (const c of contestList) contestMap.set(c.id, c);
+
+    const ratingMap = new Map();
+    for (const r of ratingRows) ratingMap.set(r.contestId, r);
+
+    // Fetch user status (from=1&count=2000)
+    const subs = await CFApi._fetch(`user.status?handle=${encodeURIComponent(handle)}&from=1&count=2000`);
+    if (!subs || !Array.isArray(subs)) return;
+
+    // Group CONTESTANT submissions by contestId
+    const byContest = new Map();
+    for (const sub of subs) {
+      if (sub.author && sub.author.participantType === "CONTESTANT") {
+        const cid = sub.contestId;
+        if (!cid) continue;
+        if (!byContest.has(cid)) byContest.set(cid, []);
+        byContest.get(cid).push(sub);
+      }
     }
+
+    const problemset = await CFApi.getProblemsetProblems() || [];
+    const problemsetMap = {};
+    for (const p of problemset) {
+      problemsetMap[String(p.contestId) + p.index] = p;
+    }
+
+    let updated = false;
+    for (const [cid, cSubs] of byContest.entries()) {
+      const existing = ledger[cid];
+      const needsUpdate = !existing || (existing.solved && existing.solved.some(s => s.rating == null));
+      if (needsUpdate) {
+        const cInfo = contestMap.get(cid) || { id: cid, name: `Contest ${cid}`, durationSeconds: 7200 };
+        const rRow = ratingMap.get(cid) || null;
+        const record = Ledger.parseContestSubmissions(cSubs, cInfo, rRow, problemsetMap);
+        ledger[cid] = record;
+        updated = true;
+      }
+    }
+
+    if (updated) {
+      await Storage.saveContestLedger(ledger);
+    }
+    await Storage.setLedgerLastSync(Date.now());
+  } catch (err) {
+    console.error("Contest ledger sync failed", err);
+  } finally {
+    isLedgerSyncing = false;
   }
 }
 
@@ -245,5 +350,11 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   } else if (message.type === "CLEAR_CONTEST_ALARM") {
     chrome.alarms.clear("contest_end");
     sendResponse({ success: true });
+  } else if (message.type === "UPDATE_BADGE") {
+    updateRevisitBadge().then(() => sendResponse({ success: true }));
+    return true;
+  } else if (message.type === "SYNC_CONTEST_LEDGER") {
+    syncContestLedger(message.handle).then(() => sendResponse({ success: true }));
+    return true;
   }
 });

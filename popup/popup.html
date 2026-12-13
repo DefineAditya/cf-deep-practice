@@ -10,6 +10,32 @@
     <h3>CF Deep Practice</h3>
   </div>
   
+  <div id="popup-cz-summary" style="padding: 6px 12px; background: rgba(0, 255, 194, 0.08); border-bottom: 1px solid rgba(0, 255, 194, 0.2); font-size: 12px; font-weight: bold; color: #00FFC2; display: flex; justify-content: space-between; align-items: center;">
+    <span>CZ: <strong id="cz-week-val">0 / 4</strong> this week</span>
+    <span id="popup-debts-val" style="color: #FF4655; font-size: 11px;"></span>
+  </div>
+
+  <div id="popup-revisit-section" style="padding: 8px 12px; background: rgba(255, 255, 255, 0.03); border-bottom: 1px solid rgba(255, 255, 255, 0.08); font-size: 12px;">
+    <div style="display: flex; justify-content: space-between; align-items: center;">
+      <span>REVISITS: <strong id="revisit-summary-text">0 due</strong></span>
+      <button id="btn-toggle-revisits" style="background: transparent; border: 1px solid #7C878E; color: #ECE8E1; padding: 2px 6px; font-size: 10px; border-radius: 3px; cursor: pointer;">Open list</button>
+    </div>
+    <div id="revisit-list-container" style="display: none; margin-top: 8px; max-height: 180px; overflow-y: auto;">
+      <table style="width: 100%; border-collapse: collapse; font-size: 11px; text-align: left;">
+        <thead>
+          <tr style="border-bottom: 1px solid rgba(255,255,255,0.1); color: #7C878E;">
+            <th style="padding: 3px;">Prob</th>
+            <th style="padding: 3px;">Step</th>
+            <th style="padding: 3px;">Due</th>
+            <th style="padding: 3px;">Late</th>
+            <th style="padding: 3px;">Action</th>
+          </tr>
+        </thead>
+        <tbody id="revisit-list-tbody"></tbody>
+      </table>
+    </div>
+  </div>
+
   <div id="content">
     <div style="text-align: center; color: #666; margin: 20px 0;">
       Loading...
@@ -26,6 +52,8 @@
 
   <script src="../utils/storage.js"></script>
   <script src="../utils/timer.js"></script>
+  <script src="../utils/cold.js"></script>
+  <script src="../utils/revisit.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>

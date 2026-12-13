@@ -30,6 +30,10 @@
         "utils/timer.js",
         "utils/sqi.js",
         "utils/elo.js",
+        "utils/timing.js",
+        "utils/cold.js",
+        "utils/revisit.js",
+        "utils/ledger.js",
         "content/problem-page.js"
       ],
       "css": ["content/problem-page.css"],

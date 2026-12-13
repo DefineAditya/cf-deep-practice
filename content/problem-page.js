@@ -298,6 +298,40 @@ function renderNoSession(details) {
         startSubmissionId = subs[0].id;
       }
     }
+
+    // Spec 01: Determine refRatingAtStart
+    let refRating = null;
+    if (currentSettings.refRatingMode === "manual" && currentSettings.manualRefRating) {
+      refRating = currentSettings.manualRefRating;
+    } else if (currentSettings.cfHandle && window.CFApi) {
+      try {
+        const uInfo = await window.CFApi.getUserInfo(currentSettings.cfHandle);
+        if (uInfo && uInfo.rating) {
+          refRating = uInfo.rating;
+        }
+      } catch (_) {}
+    }
+    if (!refRating && currentSettings.manualRefRating) {
+      refRating = currentSettings.manualRefRating;
+    }
+    if (!refRating && currentSettings.cpElo) {
+      refRating = currentSettings.cpElo;
+    }
+    if (refRating != null) {
+      refRating = Math.round(refRating / 100) * 100;
+    }
+
+    // Spec 01: Determine unseenAtStart and isRevisit
+    const solvedCache = await window.Storage.getSolvedCache();
+    const allPastSessions = await window.Storage.getSessions();
+    const revisitQueue = await window.Storage.getRevisitQueue();
+
+    const inSolvedCache = Boolean(solvedCache?.solvedIds?.includes(details.problemId));
+    const inPastSessions = allPastSessions.some(s => s.problemId === details.problemId);
+    const inRevisitQueue = revisitQueue.some(q => q.problemId === details.problemId);
+
+    const unseenAtStart = !inSolvedCache && !inPastSessions && !inRevisitQueue;
+    const isRevisit = inRevisitQueue || window.location.href.includes('revisit=true');
     
     currentSession = {
       sessionId: uuidv4(),
@@ -316,6 +350,20 @@ function renderNoSession(details) {
       hintUsedAt: null,
       startedAt: Date.now(),
       endedAt: null,
+      refRatingAtStart: refRating,
+      unseenAtStart,
+      isRevisit,
+      pausedIntervals: [],
+      tags: details.tags || [],
+      ideaNote: null,
+      implementMs: null,
+      debugMs: null,
+      wrongLogicMs: null,
+      nonOkCount: null,
+      ceCount: null,
+      firstSubmitAt: null,
+      acAt: null,
+      timingFlags: [],
       attempts: [{
         attemptIndex: 0,
         phase1StartedAt: Date.now(),
@@ -705,6 +753,24 @@ async function completeSession(status) {
 
   const allSessions = await window.Storage.getSessions();
   
+  // Spec 02: Derive Think / Implement / Debug split
+  if (window.Timing) {
+    const timingRes = window.Timing.splitSession(currentSession, currentSession.submissions);
+    currentSession.thinkMs = timingRes.thinkMs;
+    currentSession.implementMs = timingRes.implementMs;
+    currentSession.debugMs = timingRes.debugMs;
+    currentSession.wrongLogicMs = timingRes.wrongLogicMs;
+    currentSession.nonOkCount = timingRes.nonOkCount;
+    currentSession.ceCount = timingRes.ceCount;
+    currentSession.firstSubmitAt = timingRes.firstSubmitAt;
+    currentSession.acAt = timingRes.acAt;
+    currentSession.timingFlags = timingRes.timingFlags;
+    currentSession.debugShare = timingRes.debugShare;
+    currentSession.activeMs = timingRes.thinkMs + timingRes.implementMs + timingRes.debugMs + timingRes.wrongLogicMs;
+  } else {
+    currentSession.activeMs = currentSession.endedAt - currentSession.startedAt;
+  }
+
   if (currentSession.mode === "learning") {
     currentSession.sqi = null;
     currentSession.speedConfidence = "none";
@@ -751,7 +817,7 @@ async function completeSession(status) {
 
   await window.Storage.clearActiveSession();
 
-  // Spaced repetition logic
+  // Spaced repetition logic (Spec 04)
   await processSpacedRepetition(currentSession);
 
   currentSettings = await window.Storage.getSettings();
@@ -761,6 +827,23 @@ async function completeSession(status) {
 }
 
 async function processSpacedRepetition(session) {
+  let queue = await window.Storage.getRevisitQueue();
+  const existingIndex = queue.findIndex(q => q.problemId === session.problemId);
+  const isAc = session.status === "ac";
+
+  if (isAc && (existingIndex !== -1 || session.isRevisit) && window.Revisit) {
+    queue = window.Revisit.processRevisitAC(
+      queue,
+      session.problemId,
+      session.sqi,
+      session.mode === "learning",
+      currentSettings.revisitIntervalDays
+    );
+    await window.Storage.setRevisitQueue(queue);
+    chrome.runtime.sendMessage({ type: "UPDATE_BADGE" }).catch(() => {});
+    return;
+  }
+
   let shouldAdd = false;
   if (session.status === "ac" && session.editorialOpened) shouldAdd = true;
   if (session.status === "ac" && session.attempts.length >= 2) shouldAdd = true;
@@ -769,36 +852,34 @@ async function processSpacedRepetition(session) {
   
   if (!shouldAdd) return;
 
-  const queue = await window.Storage.getRevisitQueue();
-  const existingIndex = queue.findIndex(q => q.problemId === session.problemId);
-  const now = new Date();
+  const now = Date.now();
+  const intervals = currentSettings.revisitIntervalDays || [3, 7, 14];
   
   if (existingIndex !== -1) {
     const existing = queue[existingIndex];
-    if (session.mode === "learning" || session.sqi < existing.originalSqi) {
+    if (session.mode === "learning" || (session.sqi != null && existing.lastSQI != null && session.sqi < existing.lastSQI)) {
+      existing.stepIndex = 0;
       existing.intervalIndex = 0;
-      existing.nextRevisitDate = new Date(now.getTime() + currentSettings.revisitIntervalDays[0] * 86400000).toISOString().split('T')[0];
-    } else if (session.sqi >= 70 && session.status === "ac") {
-      existing.intervalIndex++;
-      if (existing.intervalIndex < currentSettings.revisitIntervalDays.length) {
-        existing.nextRevisitDate = new Date(now.getTime() + currentSettings.revisitIntervalDays[existing.intervalIndex] * 86400000).toISOString().split('T')[0];
-      } else {
-        queue.splice(existingIndex, 1);
-      }
+      existing.dueAt = now + intervals[0] * 86400000;
+      existing.nextRevisitDate = new Date(existing.dueAt).toISOString().split('T')[0];
     }
   } else {
     queue.push({
       problemId: session.problemId,
       problemName: session.problemName,
       sessionId: session.sessionId,
+      lastSQI: session.sqi,
       originalSqi: session.sqi,
+      stepIndex: 0,
       intervalIndex: 0,
-      nextRevisitDate: new Date(now.getTime() + currentSettings.revisitIntervalDays[0] * 86400000).toISOString().split('T')[0],
+      dueAt: now + intervals[0] * 86400000,
+      nextRevisitDate: new Date(now + intervals[0] * 86400000).toISOString().split('T')[0],
       reason: session.mode === "learning" ? "Learning Mode" : (session.status === "gave_up" ? "Gave up" : (session.editorialOpened ? "Editorial opened" : "2+ logic attempts"))
     });
   }
   
   await window.Storage.setRevisitQueue(queue);
+  chrome.runtime.sendMessage({ type: "UPDATE_BADGE" }).catch(() => {});
 }
 
 function renderComplete(session) {
@@ -810,6 +891,62 @@ function renderComplete(session) {
   const p2Time = window.Timer.formatTime(session.attempts.reduce((acc, a) => acc + (a.phase2Duration || 0), 0));
   
   const isPlacement = (currentSettings.totalSessions || 0) < 10;
+
+  // Spec 02: Think / Implement / Debug breakdown
+  const thinkMin = Math.round((session.thinkMs || 0) / 60000);
+  const implMin = Math.round((session.implementMs || 0) / 60000);
+  const debugMin = Math.round((session.debugMs || 0) / 60000);
+  const wrongMin = Math.round((session.wrongLogicMs || 0) / 60000);
+  const nonOk = session.nonOkCount != null ? session.nonOkCount : (session.submissions?.filter(s => s.verdict !== 'OK')?.length || 0);
+
+  const timingBreakdownHtml = `
+    <div style="font-size: 11px; color: var(--cfp-text-muted); background: var(--cfp-surface); padding: 6px 10px; border-radius: 4px; border: 1px solid var(--cfp-border); margin-top: 8px; font-family: var(--cfp-font-mono);">
+      Think ${thinkMin} min | Implement ${implMin} | Debug ${debugMin} | Wrong logic ${wrongMin} | non-OK ${nonOk}
+    </div>
+  `;
+
+  // Spec 01: Cold-zone summary
+  let coldStatusHtml = '';
+  if (window.Cold) {
+    const cfg = currentSettings || window.Cold.DEFAULT_CONFIG;
+    const isCz = window.Cold.isColdZone(session, cfg);
+    if (isCz) {
+      coldStatusHtml = `<div style="color: var(--cfp-success); font-weight: bold; font-size: 12px; margin-top: 6px;">★ Cold-zone: YES</div>`;
+    } else {
+      let reason = 'not eligible';
+      if (session.status !== 'ac') reason = 'not solved';
+      else if (session.isRevisit) reason = 'revisit solve';
+      else if (!session.unseenAtStart) reason = 'seen before';
+      else if (session.hintUsed) reason = 'tag hint used';
+      else if (session.editorialOpened) reason = 'editorial opened';
+      else if (session.activeMs && session.activeMs > (cfg.coldTimeCapMin || 45) * 60000) {
+        reason = `${Math.round(session.activeMs / 60000)} min (> ${cfg.coldTimeCapMin || 45})`;
+      } else if (session.problemRating != null && session.refRatingAtStart != null) {
+        const baseRef = Math.round(session.refRatingAtStart / 100) * 100;
+        const low = baseRef + (cfg.coldBandLow || 100);
+        const high = baseRef + (cfg.coldBandHigh || 200);
+        if (session.problemRating < low) {
+          reason = `rating ${session.problemRating} below band [${low}, ${high}]`;
+        } else if (session.problemRating > high) {
+          reason = `rating ${session.problemRating} above band [${low}, ${high}]`;
+        }
+      } else if (session.problemRating == null) {
+        reason = 'unrated';
+      }
+      coldStatusHtml = `<div style="color: var(--cfp-text-muted); font-size: 12px; margin-top: 6px;">Cold-zone: <span style="color:#FFA500;">NO (${reason})</span></div>`;
+    }
+  }
+
+  // Spec 01: ideaNote prompt
+  const showIdeaNote = session.status === 'ac' && (session.mode === 'practice' || session.mode === 'contest');
+  const ideaNoteHtml = showIdeaNote ? `
+    <div id="cfp-idea-note-container" style="margin-top: 8px; padding: 8px; background: var(--cfp-surface); border: 1px solid var(--cfp-border); border-radius: 6px;">
+      <div style="font-size: 11px; color: var(--cfp-text-muted); margin-bottom: 4px;">One sentence: what was the key idea? (Optional)</div>
+      <input type="text" id="cfp-idea-note-input" value="${session.ideaNote || ''}" placeholder="e.g. Invariant on sum modulo 2 allows greedy matching" style="width: 100%; box-sizing: border-box; padding: 6px; font-size: 12px; background: rgba(0,0,0,0.2); border: 1px solid var(--cfp-border); color: var(--cfp-text); border-radius: 4px;">
+      <button class="cfp-btn cfp-btn-secondary" id="cfp-save-note-btn" style="margin-top: 6px; padding: 4px 8px; font-size: 11px; width: 100%;">${session.ideaNote ? 'Update Note' : 'Save Note'}</button>
+      <div id="cfp-note-status" style="font-size: 10px; margin-top: 2px;"></div>
+    </div>
+  ` : '';
 
   let eloWidgetHTML = '';
   if (isPlacement) {
@@ -879,7 +1016,9 @@ function renderComplete(session) {
         <tr><td>Attempts:</td><td>${session.attempts.length}</td></tr>
         <tr><td>Hints used:</td><td>${session.hintUsed ? 'Yes' : 'None'}</td></tr>
       </table>
-      <div style="padding: 8px 0; border-top: 1px solid var(--cfp-border); margin-top: 4px;">
+      ${timingBreakdownHtml}
+      ${coldStatusHtml}
+      <div style="padding: 8px 0; border-top: 1px solid var(--cfp-border); margin-top: 8px;">
         <div style="display: flex; justify-content: space-between; align-items: baseline;">
           <span style="color: var(--cfp-text-muted);">SQI Score:</span>
           <span style="font-weight:bold; font-size:1.4em; color: var(--cfp-text);">${session.sqi !== null ? session.sqi : 'N/A'} ${session.speedConfidence && session.speedConfidence === 'low' ? '<span style="font-size:0.4em; color:var(--cfp-text-muted); font-weight:normal;">(low conf.)</span>' : ''}</span>
@@ -887,12 +1026,34 @@ function renderComplete(session) {
         ${sqiBreakdownHTML}
       </div>
       ${eloWidgetHTML}
+      ${ideaNoteHtml}
       <div class="cfp-row" style="margin-top:16px; gap: 8px;">
         <button class="cfp-btn" id="cfp-view-dashboard" style="flex:1;">Dashboard</button>
         <button class="cfp-btn cfp-btn-secondary" id="cfp-dismiss" style="flex:1;">Dismiss</button>
       </div>
     </div>
   `;
+
+  if (showIdeaNote) {
+    const noteInput = document.getElementById('cfp-idea-note-input');
+    const noteBtn = document.getElementById('cfp-save-note-btn');
+    if (noteBtn && noteInput) {
+      noteBtn.onclick = async () => {
+        const note = noteInput.value.trim();
+        if (note.length > 0 && note.length < 10) {
+          document.getElementById('cfp-note-status').innerText = 'Please write at least 10 characters.';
+          document.getElementById('cfp-note-status').style.color = '#FFA500';
+          return;
+        }
+        session.ideaNote = note;
+        await window.Storage.saveSession(session);
+        noteBtn.disabled = true;
+        noteBtn.innerText = 'Note Saved';
+        document.getElementById('cfp-note-status').innerText = '✓ Saved';
+        document.getElementById('cfp-note-status').style.color = 'var(--cfp-success)';
+      };
+    }
+  }
 
   document.getElementById('cfp-view-dashboard').onclick = () => {
     chrome.runtime.sendMessage({ type: "OPEN_DASHBOARD", sessionId: session.sessionId });

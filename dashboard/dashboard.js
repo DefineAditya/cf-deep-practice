@@ -2,9 +2,21 @@ let allSessions = [];
 let allSettings = {};
 let allQueue = [];
 let allContests = [];
+let allContestLedger = {};
 
 let currentSortColumn = 'startedAt';
 let currentSortDesc = true;
+
+function calculateMedian(arr) {
+  if (!arr || !Array.isArray(arr) || arr.length === 0) return 0;
+  const sorted = [...arr].filter(x => typeof x === 'number' && !isNaN(x)).sort((a, b) => a - b);
+  if (sorted.length === 0) return 0;
+  const mid = Math.floor(sorted.length / 2);
+  if (sorted.length % 2 !== 0) {
+    return sorted[mid];
+  }
+  return (sorted[mid - 1] + sorted[mid]) / 2;
+}
 
 function isSpecialProblem(p) {
   if (!p) return false;
@@ -52,11 +64,12 @@ document.addEventListener('DOMContentLoaded', async () => {
   await loadData();
   setupTabs();
   setupSettings();
-  renderOverview();
-  renderProblemsTable();
-  renderCharts();
-  renderRevisitQueue();
-  renderContestsTable();
+  try { renderOverview(); } catch (err) { console.error("renderOverview error:", err); }
+  try { renderProblemsTable(); } catch (err) { console.error("renderProblemsTable error:", err); }
+  try { renderCharts(); } catch (err) { console.error("renderCharts error:", err); }
+  try { renderRevisitQueue(); } catch (err) { console.error("renderRevisitQueue error:", err); }
+  try { renderContestsTable(); } catch (err) { console.error("renderContestsTable error:", err); }
+  try { renderLedgerSection(); } catch (err) { console.error("renderLedgerSection error:", err); }
   setupFindMatchButton();
   setupContestCreation();
   await checkUpsolveDebt();
@@ -82,6 +95,7 @@ async function loadData() {
   allSettings = await window.Storage.getSettings();
   allQueue = await window.Storage.getRevisitQueue();
   allContests = await window.Storage.getAllContests();
+  allContestLedger = await window.Storage.getContestLedger();
 
   // Recovery logic for lost settings due to the overwrite bug
   if (allSessions.length > 0 && (!allSettings.totalSessions || allSettings.totalSessions === 0)) {
@@ -258,6 +272,17 @@ function setupSettings() {
     document.getElementById('set-revisit').value = (allSettings.revisitIntervalDays || [3,7,14]).join(',');
     document.getElementById('set-contest').value = allSettings.contestModeDefaultDuration || 120;
     
+    // Spec 01 settings
+    if (document.getElementById('set-cold-low')) {
+      document.getElementById('set-cold-low').value = allSettings.coldBandLowOffset ?? 100;
+      document.getElementById('set-cold-high').value = allSettings.coldBandHighOffset ?? 200;
+      document.getElementById('set-cold-cap').value = allSettings.coldTimeCapMs ? Math.round(allSettings.coldTimeCapMs / 60000) : 45;
+      document.getElementById('set-cold-target').value = allSettings.coldTargetPerWeek ?? 4;
+      document.getElementById('set-ref-mode').value = allSettings.ratingRefMode || 'cf';
+      document.getElementById('set-manual-ref').value = allSettings.manualRefRating || '';
+      document.getElementById('group-manual-ref').style.display = (allSettings.ratingRefMode === 'manual') ? 'block' : 'none';
+    }
+
     document.getElementById('group-edit-min').style.display = document.getElementById('set-edit-mode').value === 'timed' ? 'block' : 'none';
     modal.classList.add('active');
   };
@@ -265,6 +290,16 @@ function setupSettings() {
   document.getElementById('set-edit-mode').onchange = (e) => {
     document.getElementById('group-edit-min').style.display = e.target.value === 'timed' ? 'block' : 'none';
   };
+
+  const setRefMode = document.getElementById('set-ref-mode');
+  if (setRefMode) {
+    setRefMode.onchange = (e) => {
+      const groupManualRef = document.getElementById('group-manual-ref');
+      if (groupManualRef) {
+        groupManualRef.style.display = e.target.value === 'manual' ? 'block' : 'none';
+      }
+    };
+  }
 
   cancelBtn.onclick = () => modal.classList.remove('active');
 
@@ -280,11 +315,18 @@ function setupSettings() {
       hideRating: document.getElementById('set-hide-rating').checked,
       apiPollIntervalSeconds: Math.max(15, Math.min(120, parseInt(document.getElementById('set-poll').value) || 30)),
       revisitIntervalDays: vals.length > 0 ? vals : [3, 7, 14],
-      contestModeDefaultDuration: Math.max(30, parseInt(document.getElementById('set-contest').value) || 120)
+      contestModeDefaultDuration: Math.max(30, parseInt(document.getElementById('set-contest').value) || 120),
+      coldBandLowOffset: parseInt(document.getElementById('set-cold-low')?.value) || 100,
+      coldBandHighOffset: parseInt(document.getElementById('set-cold-high')?.value) || 200,
+      coldTimeCapMs: (parseInt(document.getElementById('set-cold-cap')?.value) || 45) * 60000,
+      coldTargetPerWeek: parseInt(document.getElementById('set-cold-target')?.value) || 4,
+      ratingRefMode: document.getElementById('set-ref-mode')?.value || 'cf',
+      manualRefRating: parseInt(document.getElementById('set-manual-ref')?.value) || null
     };
     
     await window.Storage.saveSettings(allSettings);
     modal.classList.remove('active');
+    renderOverview();
   };
 
   const syncBtn = document.getElementById('btn-sync-history');
@@ -450,6 +492,96 @@ function renderOverview() {
   const avgSqi = acSessions.length ? acSessions.reduce((acc, s) => acc + (s.sqi || 0), 0) / acSessions.length : 0;
   document.getElementById('stat-avgsqi').innerText = avgSqi.toFixed(1);
 
+  // Spec 02: Median Debug Share of last 20 ACs
+  try {
+    const last20AC = acSessions.slice(-20);
+    let medianDebug = 0;
+    if (last20AC.length > 0) {
+      const shares = last20AC.map(s => {
+        if (s.debugShare != null) return s.debugShare;
+        if (window.Timing) return window.Timing.splitSession(s).debugShare;
+        return 0;
+      });
+      medianDebug = calculateMedian(shares);
+    }
+    const debugEl = document.getElementById('stat-debug-share');
+    const debugSubEl = document.getElementById('stat-debug-sub');
+    const cardDebug = document.getElementById('card-debug-share');
+    if (debugEl) {
+      const pct = Math.round(medianDebug * 100);
+      debugEl.innerHTML = `${pct}<small>%</small>`;
+      if (debugSubEl) {
+        debugSubEl.innerText = `${last20AC.length} ACs analyzed`;
+      }
+      if (cardDebug) {
+        if (pct > 35) {
+          cardDebug.style.borderColor = 'rgba(255, 70, 85, 0.6)';
+          debugEl.style.color = 'var(--val-red)';
+          if (debugSubEl) debugSubEl.innerText = `${last20AC.length} ACs (Warning: > 35%)`;
+        } else {
+          cardDebug.style.borderColor = '';
+          debugEl.style.color = '';
+        }
+      }
+    }
+  } catch (err) {
+    console.error("Error computing debug share:", err);
+  }
+
+  // Spec 01: Cold Zone Card
+  try {
+    const coldCfg = {
+      coldBandLow: allSettings.coldBandLowOffset ?? 100,
+      coldBandHigh: allSettings.coldBandHighOffset ?? 200,
+      coldTimeCapMin: (allSettings.coldTimeCapMs ? Math.round(allSettings.coldTimeCapMs / 60000) : 45),
+      coldWeeklyTarget: allSettings.coldTargetPerWeek ?? 4,
+      refRatingMode: allSettings.ratingRefMode || "cf",
+      manualRefRating: allSettings.manualRefRating || null
+    };
+
+    const nowMs = Date.now();
+    const currWeekStart = window.Cold ? window.Cold.getWeekStartMs(nowMs) : (nowMs - 7 * 86400000);
+    const currWeekEnd = currWeekStart + 7 * 24 * 3600 * 1000;
+    const currWeekSessions = allSessions.filter(s => s && s.endedAt != null && s.endedAt >= currWeekStart && s.endedAt < currWeekEnd);
+
+    const czThisWeek = window.Cold ? window.Cold.weeklyCZ(allSessions, coldCfg, currWeekStart) : 0;
+    const czTarget = coldCfg.coldWeeklyTarget || 4;
+
+    const czWeekNumberEl = document.getElementById('cz-week-number');
+    if (czWeekNumberEl) {
+      czWeekNumberEl.innerText = `${czThisWeek} / ${czTarget}`;
+    }
+
+    const bucketCounts = {
+      cz: 0,
+      cold_slow: 0,
+      aided_in_band: 0,
+      below_band: 0,
+      above_band: 0,
+      not_solved: 0
+    };
+
+    if (window.Cold) {
+      currWeekSessions.forEach(s => {
+        const b = window.Cold.bucket(s, coldCfg);
+        if (bucketCounts[b] != null) {
+          bucketCounts[b]++;
+        }
+      });
+    }
+
+    if (document.getElementById('bucket-cz')) document.getElementById('bucket-cz').innerText = bucketCounts.cz;
+    if (document.getElementById('bucket-cold-slow')) document.getElementById('bucket-cold-slow').innerText = bucketCounts.cold_slow;
+    if (document.getElementById('bucket-aided')) document.getElementById('bucket-aided').innerText = bucketCounts.aided_in_band;
+    if (document.getElementById('bucket-below')) document.getElementById('bucket-below').innerText = bucketCounts.below_band;
+    if (document.getElementById('bucket-above')) document.getElementById('bucket-above').innerText = bucketCounts.above_band;
+    if (document.getElementById('bucket-unsolved')) document.getElementById('bucket-unsolved').innerText = bucketCounts.not_solved;
+
+    renderColdZone8WeekChart(coldCfg);
+  } catch (err) {
+    console.error("Error computing cold zone:", err);
+  }
+
   // Placement Badge
   if (sessionsCount < 10) {
     let badge = document.querySelector('.rank-card__placement-badge');
@@ -469,6 +601,10 @@ function renderOverview() {
   feed.innerHTML = '';
   const lastSessions = [...allSessions].sort((a,b) => b.startedAt - a.startedAt).slice(0, 8);
   
+  if (lastSessions.length === 0) {
+    feed.innerHTML = `<div style="text-align:center; padding: 40px 20px; color: var(--text-muted); font-size:12px; font-family:var(--font-mono);">No recent matches. Complete practice sessions or contests to see your match history here.</div>`;
+  }
+
   lastSessions.forEach(s => {
     const sessionGlobalIndex = allSessions.findIndex(as => as.sessionId === s.sessionId);
     const isPlacementSession = sessionGlobalIndex < 10;
@@ -506,6 +642,71 @@ function renderOverview() {
   });
 
   renderEloTrendChart(allSessions);
+}
+
+function renderColdZone8WeekChart(coldCfg) {
+  const canvas = document.getElementById('chart-cz-weeks');
+  if (!canvas || !window.Cold || !window.Chart) return;
+  const ctx = canvas.getContext('2d');
+  
+  if (window.czChartInstance) {
+    window.czChartInstance.destroy();
+  }
+  
+  const nowMs = Date.now();
+  const currentWeekStart = window.Cold.getWeekStartMs(nowMs);
+  const weekLabels = [];
+  const weekCounts = [];
+  
+  for (let i = 7; i >= 0; i--) {
+    const wStart = currentWeekStart - (i * 7 * 24 * 3600 * 1000);
+    const d = new Date(wStart);
+    weekLabels.push(`${d.getMonth() + 1}/${d.getDate()}`);
+    weekCounts.push(window.Cold.weeklyCZ(allSessions, coldCfg, wStart));
+  }
+  
+  const target = coldCfg.coldWeeklyTarget || 4;
+  
+  window.czChartInstance = new Chart(ctx, {
+    type: 'bar',
+    data: {
+      labels: weekLabels,
+      datasets: [
+        {
+          label: 'CZ Solves',
+          data: weekCounts,
+          backgroundColor: weekCounts.map(c => c >= target ? '#00D4FF' : 'rgba(0, 212, 255, 0.4)'),
+          borderColor: '#00D4FF',
+          borderWidth: 1,
+          borderRadius: 4
+        },
+        {
+          label: 'Weekly Target',
+          data: new Array(8).fill(target),
+          type: 'line',
+          borderColor: '#FFD700',
+          borderWidth: 2,
+          borderDash: [5, 5],
+          pointRadius: 0,
+          fill: false
+        }
+      ]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: { display: true, position: 'top', labels: { boxWidth: 12, font: { size: 10 } } }
+      },
+      scales: {
+        y: {
+          beginAtZero: true,
+          suggestedMax: Math.max(target + 2, ...weekCounts) + 1,
+          ticks: { stepSize: 1 }
+        }
+      }
+    }
+  });
 }
 
 function renderEloTrendChart(sessions) {
@@ -628,8 +829,26 @@ function renderProblemsTable() {
     const p2Time = window.Timer.formatTime(s.attempts.reduce((acc, a) => acc + (a.phase2Duration||0), 0));
     const waCount = s.submissions ? s.submissions.filter(sub => sub.verdict !== 'OK').length : 0;
     
+    // Spec 01 & Spec 02 Badges
+    const coldCfg = {
+      coldBandLow: allSettings.coldBandLowOffset ?? 100,
+      coldBandHigh: allSettings.coldBandHighOffset ?? 200,
+      coldTimeCapMin: (allSettings.coldTimeCapMs ? Math.round(allSettings.coldTimeCapMs / 60000) : 45),
+      coldWeeklyTarget: allSettings.coldTargetPerWeek ?? 4,
+      refRatingMode: allSettings.ratingRefMode || "cf",
+      manualRefRating: allSettings.manualRefRating || null
+    };
+    let extraBadges = '';
+    if (window.Cold && window.Cold.isColdZone(s, coldCfg)) {
+      extraBadges += `<span class="badge" style="background:rgba(0, 255, 194, 0.15); color:var(--cyan); border:1px solid rgba(0, 255, 194, 0.4); margin-left:4px; font-size:10px;">COLD-ZONE</span>`;
+    }
+    const debugShare = s.debugShare != null ? s.debugShare : (window.Timing ? window.Timing.splitSession(s).debugShare : 0);
+    if (debugShare > 0.50 && s.status === 'ac') {
+      extraBadges += `<span class="badge" style="background:rgba(255, 136, 0, 0.15); color:#ffaa00; border:1px solid rgba(255, 136, 0, 0.4); margin-left:4px; font-size:10px;">DEBUG-HEAVY</span>`;
+    }
+
     tr.innerHTML = `
-      <td><a href="${s.url}" target="_blank" style="text-decoration:none; color:var(--primary); font-weight:bold;">${s.problemName}</a> <span style="color:var(--text-muted); font-size:0.85em;">*${s.problemRating||'N/A'}</span></td>
+      <td><a href="${s.url}" target="_blank" style="text-decoration:none; color:var(--primary); font-weight:bold;">${s.problemName}</a> <span style="color:var(--text-muted); font-size:0.85em;">*${s.problemRating||'N/A'}</span>${extraBadges}</td>
       <td>${dateStr}</td>
       <td><span class="badge ${s.mode}">${s.mode}</span></td>
       <td>${s.attempts.length}</td>
@@ -833,22 +1052,94 @@ function renderCharts() {
     tTbody.innerHTML = `<tr><td colspan="5" style="text-align:center; color:var(--text-muted);">Not enough data (requires 3+ solves per tag)</td></tr>`;
   }
 
-  // Chart 4: Phase Split vs SQI
-  new Chart(document.getElementById('chart-phase'), {
-    type: 'scatter',
-    data: {
-      datasets: [{
-        label: 'Sessions',
-        data: acSessions.map(s => {
-          const total = s.endedAt - s.startedAt;
-          const p1 = s.attempts.reduce((acc, a) => acc + (a.phase1Duration||0), 0);
-          return { x: (p1 / total) * 100, y: s.sqi };
-        }),
-        backgroundColor: '#9b59b6'
-      }]
-    },
-    options: { scales: { x: { title: { display: true, text: 'Phase 1 % of Total Time' }, min: 0, max: 100 }, y: { title: { display: true, text: 'SQI' }, min: 0, max: 100 } } }
-  });
+  // Chart 4: Think / Implement / Debug / Wrong Logic Split (Medians per rating tier)
+  const phaseCanvas = document.getElementById('chart-phase');
+  if (phaseCanvas) {
+    const tierMap = {};
+    acSessions.forEach(s => {
+      if (!s.problemRating) return;
+      const tier = Math.floor(s.problemRating / 100) * 100;
+      if (!tierMap[tier]) {
+        tierMap[tier] = { think: [], implement: [], debug: [], wrongLogic: [] };
+      }
+      const split = window.Timing ? window.Timing.splitSession(s) : { think: 0, implement: 0, debug: 0, wrongLogic: 0 };
+      tierMap[tier].think.push(split.think / 60000);
+      tierMap[tier].implement.push(split.implement / 60000);
+      tierMap[tier].debug.push(split.debug / 60000);
+      tierMap[tier].wrongLogic.push(split.wrongLogic / 60000);
+    });
+
+    const phaseTiers = Object.keys(tierMap).sort((a, b) => Number(a) - Number(b));
+    if (phaseTiers.length === 0) {
+      const ctx = phaseCanvas.getContext('2d');
+      ctx.font = '14px Arial'; ctx.fillStyle = '#999';
+      ctx.fillText('No data available', 10, 50);
+    } else {
+      const medThink = phaseTiers.map(t => calculateMedian(tierMap[t].think));
+      const medImpl = phaseTiers.map(t => calculateMedian(tierMap[t].implement));
+      const medDebug = phaseTiers.map(t => calculateMedian(tierMap[t].debug));
+      const medWrong = phaseTiers.map(t => calculateMedian(tierMap[t].wrongLogic));
+
+      new Chart(phaseCanvas, {
+        type: 'bar',
+        data: {
+          labels: phaseTiers.map(t => String(t)),
+          datasets: [
+            { label: 'Think (min)', data: medThink, backgroundColor: '#3498db' },
+            { label: 'Implement (min)', data: medImpl, backgroundColor: '#2ecc71' },
+            { label: 'Debug (min)', data: medDebug, backgroundColor: '#f39c12' },
+            { label: 'Wrong Logic (min)', data: medWrong, backgroundColor: '#e74c3c' }
+          ]
+        },
+        options: {
+          responsive: true,
+          scales: {
+            x: { stacked: true, title: { display: true, text: 'Rating Tier' } },
+            y: { stacked: true, title: { display: true, text: 'Median Minutes' } }
+          }
+        }
+      });
+    }
+  }
+
+  // Spec 02: Top 5 Tags by Median Debug Share
+  const topDebugTbody = document.querySelector('#top-debug-tags-table tbody');
+  if (topDebugTbody) {
+    topDebugTbody.innerHTML = '';
+    const tagDebugMap = {};
+    acSessions.forEach(s => {
+      const split = window.Timing ? window.Timing.splitSession(s) : { debugShare: 0 };
+      const share = s.debugShare != null ? s.debugShare : split.debugShare;
+      (s.problemTags || []).forEach(t => {
+        if (!tagDebugMap[t]) tagDebugMap[t] = [];
+        tagDebugMap[t].push(share);
+      });
+    });
+
+    const tagDebugList = Object.keys(tagDebugMap)
+      .filter(t => tagDebugMap[t].length >= 2)
+      .map(t => {
+        const med = calculateMedian(tagDebugMap[t]);
+        return { tag: t, medianDebug: med, count: tagDebugMap[t].length };
+      })
+      .sort((a, b) => b.medianDebug - a.medianDebug)
+      .slice(0, 5);
+
+    if (tagDebugList.length === 0) {
+      topDebugTbody.innerHTML = `<tr><td colspan="3" style="text-align:center; color:var(--text-muted);">Not enough data (requires >= 2 solves per tag)</td></tr>`;
+    } else {
+      tagDebugList.forEach(item => {
+        const tr = document.createElement('tr');
+        const pct = (item.medianDebug * 100).toFixed(1);
+        tr.innerHTML = `
+          <td style="font-weight:bold;">${item.tag}</td>
+          <td style="color:${item.medianDebug > 0.35 ? 'var(--val-red)' : 'inherit'}; font-weight:bold;">${pct}%</td>
+          <td>${item.count}</td>
+        `;
+        topDebugTbody.appendChild(tr);
+      });
+    }
+  }
 
   // Chart 5: WA Distribution
   const waCounts = acSessions.map(s => s.submissions.filter(sub => sub.verdict !== 'OK').length);
@@ -865,6 +1156,82 @@ function renderCharts() {
       datasets: [{ label: 'Sessions', data: Object.values(waHist), backgroundColor: '#f1c40f' }]
     }
   });
+
+  // Spec 01: Tag Mastery Levels Table
+  const masteryTbody = document.querySelector('#tag-mastery-table tbody');
+  if (masteryTbody && window.Cold) {
+    masteryTbody.innerHTML = '';
+    const coldCfg = {
+      coldBandLow: allSettings.coldBandLowOffset ?? 100,
+      coldBandHigh: allSettings.coldBandHighOffset ?? 200,
+      coldTimeCapMin: (allSettings.coldTimeCapMs ? Math.round(allSettings.coldTimeCapMs / 60000) : 45),
+      coldWeeklyTarget: allSettings.coldTargetPerWeek ?? 4,
+      refRatingMode: allSettings.ratingRefMode || "cf",
+      manualRefRating: allSettings.manualRefRating || null
+    };
+
+    const allTagsSet = new Set();
+    allSessions.forEach(s => (s.problemTags || []).forEach(t => allTagsSet.add(t)));
+
+    const tagMasteryList = [];
+    allTagsSet.forEach(tag => {
+      const tagSessions = allSessions.filter(s => (s.problemTags || []).includes(tag));
+      const coldSolves = tagSessions.filter(s => window.Cold.isCold(s, coldCfg));
+      const fastSolves = coldSolves.filter(s => window.Cold.isFast(s, coldCfg));
+      const notedSolves = coldSolves.filter(s => (s.ideaNote || '').trim().length >= 10);
+      
+      const hasRevisit14d = tagSessions.some(s => {
+        if (!s.isRevisit || s.status !== 'ac') return false;
+        if (s.hintUsed || s.editorialOpened) return false;
+        const orig = allSessions.find(o => o.problemId === s.problemId && o.sessionId !== s.sessionId && o.startedAt < s.startedAt);
+        if (orig && (s.startedAt - orig.startedAt) >= 14 * 24 * 3600 * 1000) return true;
+        return false;
+      });
+
+      const level = window.Cold.tagLevel(tagSessions, coldCfg, hasRevisit14d);
+      const lastCold = coldSolves.length > 0 ? Math.max(...coldSolves.map(s => s.endedAt || s.startedAt)) : null;
+
+      tagMasteryList.push({
+        tag,
+        level,
+        coldCount: coldSolves.length,
+        fastCount: fastSolves.length,
+        notesCount: notedSolves.length,
+        lastCold
+      });
+    });
+
+    tagMasteryList.sort((a, b) => {
+      if (a.level !== b.level) return a.level - b.level;
+      return a.coldCount - b.coldCount;
+    });
+
+    if (tagMasteryList.length === 0) {
+      masteryTbody.innerHTML = `<tr><td colspan="6" style="text-align:center; color:var(--text-muted);">No tags recorded yet</td></tr>`;
+    } else {
+      const LEVEL_COLORS = {
+        0: 'var(--text-muted)',
+        1: '#a0aec0',
+        2: '#3182ce',
+        3: '#38a169',
+        4: '#d69e2e'
+      };
+      tagMasteryList.forEach(item => {
+        const tr = document.createElement('tr');
+        const lastColdStr = item.lastCold ? new Date(item.lastCold).toLocaleDateString() : '—';
+        const color = LEVEL_COLORS[item.level] || 'inherit';
+        tr.innerHTML = `
+          <td style="font-weight:bold;">${item.tag}</td>
+          <td><span class="badge" style="background:${color}22; color:${color}; border:1px solid ${color}66; font-weight:bold;">L${item.level}</span></td>
+          <td>${item.coldCount}</td>
+          <td>${item.fastCount}</td>
+          <td>${item.notesCount}</td>
+          <td>${lastColdStr}</td>
+        `;
+        masteryTbody.appendChild(tr);
+      });
+    }
+  }
 }
 
 function renderRevisitQueue() {
@@ -1040,6 +1407,160 @@ function renderContestsTable() {
   });
 }
 
+function renderLedgerSection() {
+  const ledgerContests = Object.values(allContestLedger || {}).sort((a, b) => (b.startTimeSeconds || 0) - (a.startTimeSeconds || 0));
+  
+  // Median unused minutes (last 5)
+  const last5 = ledgerContests.filter(c => c.unusedMin != null).slice(0, 5);
+  const statUnusedEl = document.getElementById('stat-unused-min');
+  const statUnusedSub = document.getElementById('stat-unused-sub');
+  if (statUnusedEl) {
+    if (last5.length > 0 && window.Ledger) {
+      const med = window.Ledger.median(last5.map(c => c.unusedMin));
+      statUnusedEl.innerText = `${Math.round(med)} min`;
+      if (statUnusedSub) statUnusedSub.innerText = `Based on last ${last5.length} rounds`;
+    } else {
+      statUnusedEl.innerText = '—';
+      if (statUnusedSub) statUnusedSub.innerText = 'No sync data yet';
+    }
+  }
+
+  // Ratio summary & Chart
+  const ratios = window.Ledger ? window.Ledger.computeContestVsPracticeRatios(ledgerContests, allSessions) : [];
+  const ratioSummaryEl = document.getElementById('ledger-ratio-summary');
+  if (ratioSummaryEl) {
+    const flaggedList = ratios.filter(r => r.flagged);
+    if (flaggedList.length > 0) {
+      ratioSummaryEl.innerHTML = flaggedList.map(r =>
+        `<div style="color:var(--val-red); font-weight:bold; margin-bottom:2px;">Tier ${r.bucket}: ${r.ratio}x solve time (Practice: ${r.practiceMed}m, Contest: ${r.contestMed}m)</div>`
+      ).join('');
+    } else if (ratios.some(r => r.ratio != null)) {
+      ratioSummaryEl.innerHTML = `<span style="color:var(--success);">All tiers have ratio &lt; 1.5. Clean pacing!</span>`;
+    } else {
+      ratioSummaryEl.innerHTML = `<span style="color:var(--text-muted);">Requires &ge; 3 solves per bucket in both contest and practice.</span>`;
+    }
+  }
+
+  // Chart
+  const ledgerChartCanvas = document.getElementById('chart-ledger-ratio');
+  if (ledgerChartCanvas && window.Chart) {
+    if (window.ledgerChartInstance) {
+      window.ledgerChartInstance.destroy();
+    }
+    const validBuckets = ratios.filter(r => r.contestMed != null || r.practiceMed != null);
+    if (validBuckets.length > 0) {
+      window.ledgerChartInstance = new Chart(ledgerChartCanvas, {
+        type: 'bar',
+        data: {
+          labels: validBuckets.map(b => String(b.bucket)),
+          datasets: [
+            {
+              label: 'Practice Median (min)',
+              data: validBuckets.map(b => b.practiceMed || 0),
+              backgroundColor: '#2ecc71'
+            },
+            {
+              label: 'Contest Median (min)',
+              data: validBuckets.map(b => b.contestMed || 0),
+              backgroundColor: validBuckets.map(b => b.flagged ? '#ff4655' : '#3498db')
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          scales: {
+            y: { title: { display: true, text: 'Median Solve Time (min)' }, beginAtZero: true }
+          }
+        }
+      });
+    }
+  }
+
+  // Ledger Table
+  const tbody = document.querySelector('#ledger-table tbody');
+  if (tbody) {
+    tbody.innerHTML = '';
+    if (ledgerContests.length === 0) {
+      tbody.innerHTML = `<tr><td colspan="8" style="text-align:center; padding:30px; color:var(--text-muted);">No contests synced yet. Click "Sync Real Contest Ledger" above to pull your contest history.</td></tr>`;
+    } else {
+      ledgerContests.forEach(c => {
+        const tr = document.createElement('tr');
+        const dateStr = c.startTimeSeconds ? new Date(c.startTimeSeconds * 1000).toISOString().split('T')[0] : '—';
+        const delta = (c.oldRating != null && c.newRating != null) ? (c.newRating - c.oldRating) : null;
+        const deltaStr = delta != null ? (delta >= 0 ? `+${delta}` : String(delta)) : '—';
+        const deltaColor = delta != null ? (delta >= 0 ? 'var(--success)' : 'var(--val-red)') : 'inherit';
+        const solvedCount = c.solved ? c.solved.length : 0;
+        const lastSolveMin = (c.solved && c.solved.length > 0) ? `${c.solved[c.solved.length - 1].solvedAtMin}m` : '—';
+        const unusedMinStr = c.unusedMin != null ? `${c.unusedMin}m` : '—';
+
+        tr.innerHTML = `
+          <td>${dateStr}</td>
+          <td><strong>${c.name || 'Contest #' + c.contestId}</strong></td>
+          <td>${c.rank != null ? c.rank : '—'}</td>
+          <td style="color:${deltaColor}; font-weight:bold;">${deltaStr}</td>
+          <td>${solvedCount}</td>
+          <td>${lastSolveMin}</td>
+          <td>${unusedMinStr}</td>
+          <td><button class="btn btn-secondary toggle-ledger-detail" data-cid="${c.contestId}" style="padding:2px 8px; font-size:11px;">Details</button></td>
+        `;
+        tbody.appendChild(tr);
+
+        // Detail row
+        const detailTr = document.createElement('tr');
+        detailTr.id = `ledger-detail-${c.contestId}`;
+        detailTr.style.display = 'none';
+        detailTr.style.backgroundColor = 'rgba(0,0,0,0.15)';
+        
+        const solvedDetails = (c.solved || []).map(p =>
+          `<span style="margin-right:12px;"><strong>${p.index}</strong> (*${p.rating || '?'}) — ${p.incrementalMin}m (+${p.nonOkBefore} WA)</span>`
+        ).join('');
+        const unsolvedDetails = (c.attemptedUnsolved || []).map(p =>
+          `<span style="margin-right:12px; color:var(--val-red);"><strong>${p.index}</strong> (Unsolved, ${p.nonOk} fails)</span>`
+        ).join('');
+
+        detailTr.innerHTML = `
+          <td colspan="8" style="padding:10px 15px; font-size:12px; font-family:var(--font-mono);">
+            <div style="margin-bottom:4px;"><strong>Solved Problems:</strong> ${solvedDetails || 'None'}</div>
+            ${unsolvedDetails ? `<div><strong>Attempted &amp; Unsolved:</strong> ${unsolvedDetails}</div>` : ''}
+          </td>
+        `;
+        tbody.appendChild(detailTr);
+      });
+
+      document.querySelectorAll('.toggle-ledger-detail').forEach(btn => {
+        btn.onclick = () => {
+          const cid = btn.getAttribute('data-cid');
+          const dRow = document.getElementById(`ledger-detail-${cid}`);
+          if (dRow) {
+            dRow.style.display = dRow.style.display === 'none' ? 'table-row' : 'none';
+          }
+        };
+      });
+    }
+  }
+
+  // Setup sync button handler
+  const syncBtn = document.getElementById('btn-sync-ledger');
+  if (syncBtn && !syncBtn._bound) {
+    syncBtn._bound = true;
+    syncBtn.onclick = () => {
+      syncBtn.disabled = true;
+      syncBtn.innerText = 'Syncing...';
+      chrome.runtime.sendMessage({ type: 'SYNC_CONTEST_LEDGER' }, async (res) => {
+        syncBtn.disabled = false;
+        syncBtn.innerText = 'Sync Real Contest Ledger';
+        if (res && res.success) {
+          allContestLedger = await window.Storage.getContestLedger();
+          renderLedgerSection();
+          alert(`Ledger synced successfully! (${res.syncedContests || 0} contests updated)`);
+        } else {
+          alert((res && res.error) || 'Failed to sync contest ledger.');
+        }
+      });
+    };
+  }
+}
+
 window.removeQueue = async (idx) => {
   allQueue.splice(idx, 1);
   await window.Storage.setRevisitQueue(allQueue);
@@ -1096,6 +1617,7 @@ function setupFindMatchButton() {
 }
 
 function calculateDefaultTiers(count, center) {
+  center = Math.round(center / 100) * 100;
   let tiers = [];
   if (count === 1) {
     tiers.push(center);
@@ -1227,7 +1749,8 @@ function renderContestProblemSlots() {
 
   const centerOffset = parseInt(document.getElementById('create-contest-center')?.value || "100");
   const userElo = allSettings?.cpElo ?? 1500;
-  const center = userElo + centerOffset;
+  const roundedElo = Math.round(userElo / 100) * 100;
+  const center = roundedElo + centerOffset;
   const tiers = calculateDefaultTiers(count, center);
 
   // Preserve existing inputs
@@ -1350,7 +1873,8 @@ function setupContestCreation() {
 
     const centerOffset = parseInt(document.getElementById('create-contest-center').value);
     const userElo = allSettings.cpElo ?? 1500;
-    const center = userElo + centerOffset;
+    const roundedElo = Math.round(userElo / 100) * 100;
+    const center = roundedElo + centerOffset;
 
     const tiers = calculateDefaultTiers(count, center);
 

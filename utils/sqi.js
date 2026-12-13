@@ -1,11 +1,12 @@
 function getPersonalBaseline(sessions, problemRating) {
   if (!problemRating) return { baseline: null, confidence: "none" };
 
+  const targetRating = Math.round(problemRating / 100) * 100;
   const band = sessions.filter(s =>
     s.status === "ac" &&
     s.sqi >= 60 &&
     s.problemRating !== null &&
-    Math.abs(s.problemRating - problemRating) <= 100
+    Math.abs(s.problemRating - targetRating) <= 100
   );
 
   if (band.length < 5) {

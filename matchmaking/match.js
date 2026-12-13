@@ -58,8 +58,9 @@ async function findMatchmakingProblem(userElo) {
   const solvedCache = await window.Storage.getSolvedCache();
   const matchedIds = await window.Storage.getMatchedProblemIds();
 
-  const minRating = userElo - 50;
-  const maxRating = userElo + 200;
+  const roundedElo = Math.round(userElo / 100) * 100;
+  const minRating = roundedElo - 50;
+  const maxRating = roundedElo + 200;
 
   const excluded = new Set([
     ...(solvedCache?.solvedIds ?? []),
@@ -112,11 +113,12 @@ async function findMatchmakingProblem(userElo) {
 function findMatchmakingProblemWidened(problems, userElo, excluded, attempt, bottomTags = new Set()) {
   if (attempt > 3) return null;
 
+  const roundedElo = Math.round(userElo / 100) * 100;
   const expansion = attempt * 100;
 
   let eligible = problems.filter(p =>
-    p.rating >= (userElo - 50 - expansion) &&
-    p.rating <= (userElo + 200 + expansion) &&
+    p.rating >= (roundedElo - 50 - expansion) &&
+    p.rating <= (roundedElo + 200 + expansion) &&
     !excluded.has(String(p.contestId) + p.index) &&
     p.contestId != null &&
     !isSpecialProblem(p)

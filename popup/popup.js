@@ -8,6 +8,97 @@ document.addEventListener('DOMContentLoaded', async () => {
     chrome.tabs.create({ url: chrome.runtime.getURL("dashboard/dashboard.html") });
   };
 
+  // Spec 01 & 04: Render Cold Zone metric, Revisits & Debts
+  const settings = await window.Storage.getSettings();
+  const allSessions = await window.Storage.getSessions();
+  const queue = await window.Storage.getRevisitQueue();
+  const upsolveDebt = await window.Storage.getUpsolveDebt();
+
+  if (window.Cold) {
+    const weekStart = window.Cold.getWeekStartMs(Date.now());
+    const czCount = window.Cold.weeklyCZ(allSessions, settings, weekStart);
+    const target = settings.coldWeeklyTarget || 4;
+    document.getElementById('cz-week-val').innerText = `${czCount} / ${target}`;
+  }
+
+  if (window.Revisit) {
+    const badgeState = window.Revisit.computeBadgeState(queue);
+    const now = Date.now();
+    let dueCount = 0;
+    let overdueCount = 0;
+    const dueItems = [];
+
+    for (const item of queue) {
+      const st = window.Revisit.getItemStatus(item, now);
+      if (st.status === "due" || st.status === "late" || st.status === "overdue") {
+        dueCount++;
+        if (st.status === "overdue") overdueCount++;
+        dueItems.push({ item, st });
+      }
+    }
+
+    const summaryText = dueCount > 0 
+      ? `${dueCount} due${overdueCount > 0 ? ` (${overdueCount} overdue)` : ''}`
+      : `0 due`;
+    document.getElementById('revisit-summary-text').innerText = summaryText;
+
+    // Render table
+    const tbody = document.getElementById('revisit-list-tbody');
+    tbody.innerHTML = '';
+    const intervals = settings.revisitIntervalDays || [3, 7, 14];
+
+    if (dueItems.length === 0) {
+      tbody.innerHTML = `<tr><td colspan="5" style="text-align:center; padding: 6px; color:#7C878E;">No revisits currently due.</td></tr>`;
+    } else {
+      dueItems.forEach(({ item, st }) => {
+        const tr = document.createElement('tr');
+        tr.style.borderBottom = '1px solid rgba(255,255,255,0.05)';
+        const step = item.stepIndex != null ? item.stepIndex : (item.intervalIndex || 0);
+        const stepLabel = `+${intervals[step] || 3}d`;
+        const dueStr = st.lateDays === 0 ? 'today' : `${st.lateDays}d ago`;
+
+        tr.innerHTML = `
+          <td style="padding: 4px 2px; font-weight: bold;">${item.problemId}</td>
+          <td style="padding: 4px 2px; color: #7C878E;">${stepLabel}</td>
+          <td style="padding: 4px 2px;">${dueStr}</td>
+          <td style="padding: 4px 2px; color: ${st.status === 'overdue' ? '#EF4444' : (st.status === 'late' ? '#FF8C00' : 'inherit')}">${st.lateDays}</td>
+          <td style="padding: 4px 2px;"><button class="btn-resolve-cold" data-pid="${item.problemId}" style="background: #00FFC2; color: #0F1923; border: none; padding: 2px 6px; font-size: 10px; font-weight: bold; border-radius: 3px; cursor: pointer;">Cold re-solve</button></td>
+        `;
+        tbody.appendChild(tr);
+      });
+
+      document.querySelectorAll('.btn-resolve-cold').forEach(btn => {
+        btn.onclick = () => {
+          const pid = btn.getAttribute('data-pid');
+          const m = pid.match(/^(\d+)([A-Za-z0-9]+)$/);
+          if (m) {
+            const url = `https://codeforces.com/contest/${m[1]}/problem/${m[2]}?revisit=true`;
+            chrome.tabs.create({ url });
+          } else {
+            chrome.tabs.create({ url: `https://codeforces.com/problemset/problem/${pid}?revisit=true` });
+          }
+        };
+      });
+    }
+
+    const toggleBtn = document.getElementById('btn-toggle-revisits');
+    const container = document.getElementById('revisit-list-container');
+    toggleBtn.onclick = () => {
+      const isHidden = container.style.display === 'none';
+      container.style.display = isHidden ? 'block' : 'none';
+      toggleBtn.innerText = isHidden ? 'Close list' : 'Open list';
+    };
+  }
+
+  // Combined debt line
+  const debtsEl = document.getElementById('popup-debts-val');
+  if (debtsEl) {
+    const upsolvesCount = (upsolveDebt || []).length;
+    if (upsolvesCount > 0) {
+      debtsEl.innerText = `Debts: ${upsolvesCount} upsolve${upsolvesCount > 1 ? 's' : ''}`;
+    }
+  }
+
   document.getElementById('btn-find-match').onclick = async () => {
     const s = await window.Storage.getActiveSession();
     const c = await window.Storage.getActiveContest();

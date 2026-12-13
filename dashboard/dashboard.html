@@ -84,6 +84,39 @@
             <span class="stat-card__value" id="stat-avgsqi">0.0</span>
             <span class="stat-card__label">AVG SQI</span>
           </div>
+          <div class="stat-card" id="card-debug-share">
+            <span class="stat-card__value" id="stat-debug-share">0<small>%</small></span>
+            <span class="stat-card__label">MEDIAN DEBUG SHARE</span>
+            <span class="stat-card__sub" id="stat-debug-sub">Last 20 ACs</span>
+          </div>
+        </div>
+
+        <!-- Spec 01: Cold Zone Card -->
+        <div class="chart-container full-width" style="margin-top:20px; background:rgba(0, 255, 194, 0.03); border:1px solid rgba(0, 255, 194, 0.2);">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px;">
+            <div>
+              <h3 style="margin:0; color:var(--cyan); font-family:var(--font-head); font-size:24px; letter-spacing:1px;">COLD ZONE (NEXT-LEVEL MASTERY)</h3>
+              <p style="margin:4px 0 0 0; font-size:12px; color:var(--text-muted);">Unaided fast solves in your next rating band [+100, +200]. Absolute measure of capability.</p>
+            </div>
+            <div style="text-align:right;">
+              <span style="font-size:12px; color:var(--text-muted); text-transform:uppercase; font-family:var(--font-mono);">CZ This Week:</span>
+              <span id="cz-week-number" style="font-size:24px; font-weight:bold; color:var(--cyan); font-family:var(--font-mono); margin-left:8px;">0 / 4</span>
+            </div>
+          </div>
+          <div style="display:flex; gap:20px; flex-wrap:wrap; align-items:center;">
+            <div style="flex:2; min-width:300px; height:180px;">
+              <canvas id="chart-cz-weeks"></canvas>
+            </div>
+            <div style="flex:1; min-width:200px; background:rgba(0,0,0,0.2); padding:12px; border-radius:6px; border:1px solid rgba(255,255,255,0.05); font-family:var(--font-mono); font-size:11px;">
+              <div style="color:var(--text-muted); font-weight:bold; margin-bottom:6px; text-transform:uppercase;">This Week's Breakdown:</div>
+              <div style="display:flex; justify-content:space-between; margin-bottom:3px;"><span>Cold Zone (CZ):</span> <strong id="bucket-cz" style="color:var(--cyan);">0</strong></div>
+              <div style="display:flex; justify-content:space-between; margin-bottom:3px;"><span>Cold, slow:</span> <strong id="bucket-cold-slow">0</strong></div>
+              <div style="display:flex; justify-content:space-between; margin-bottom:3px;"><span>Aided in band:</span> <strong id="bucket-aided">0</strong></div>
+              <div style="display:flex; justify-content:space-between; margin-bottom:3px;"><span>Below band:</span> <strong id="bucket-below">0</strong></div>
+              <div style="display:flex; justify-content:space-between; margin-bottom:3px;"><span>Above band:</span> <strong id="bucket-above">0</strong></div>
+              <div style="display:flex; justify-content:space-between;"><span>Not solved:</span> <strong id="bucket-unsolved" style="color:var(--val-red);">0</strong></div>
+            </div>
+          </div>
         </div>
 
         <div class="chart-container full-width" style="margin-top:20px;">
@@ -150,6 +183,10 @@
             <h3>Time per Rating Tier</h3>
             <canvas id="chart-rating"></canvas>
           </div>
+          <div class="chart-container">
+            <h3>WA Distribution</h3>
+            <canvas id="chart-wa"></canvas>
+          </div>
           <div class="chart-container full-width">
             <h3>Tag Performance Matrix</h3>
             <table class="data-table" id="tags-table">
@@ -166,12 +203,39 @@
             </table>
           </div>
           <div class="chart-container">
-            <h3>Phase Split vs SQI</h3>
+            <h3>Think / Implement / Debug Split (Medians)</h3>
             <canvas id="chart-phase"></canvas>
           </div>
           <div class="chart-container">
-            <h3>WA Distribution</h3>
-            <canvas id="chart-wa"></canvas>
+            <h3>Top 5 Tags by Median Debug Share</h3>
+            <table class="data-table" id="top-debug-tags-table">
+              <thead>
+                <tr>
+                  <th>Tag</th>
+                  <th>Median Debug %</th>
+                  <th>AC Count</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+          
+          <div class="chart-container full-width">
+            <h3>Tag Mastery Levels (Spec 01)</h3>
+            <p style="font-size:12px; color:var(--text-muted); margin-top:0;">Sorted by mastery level ascending (weakest tags first). L3 requires 3 cold solves (2 fast, 2 idea notes). L4 requires cold revisit after 14d.</p>
+            <table class="data-table" id="tag-mastery-table">
+              <thead>
+                <tr>
+                  <th>Tag</th>
+                  <th>Level</th>
+                  <th>Cold</th>
+                  <th>Fast</th>
+                  <th>Notes</th>
+                  <th>Last Cold Solve</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
           </div>
         </div>
       </div>
@@ -326,6 +390,51 @@
           </thead>
           <tbody></tbody>
         </table>
+
+        <!-- Spec 03: Real Contest Ledger -->
+        <div style="margin-top: 40px; padding-top: 20px; border-top: 1px solid rgba(236,232,225,0.1);">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:15px; flex-wrap:wrap; gap:10px;">
+            <div>
+              <h3 style="margin:0; color:var(--cyan); font-family:var(--font-head); font-size:24px; letter-spacing:1px;">REAL CONTEST LEDGER</h3>
+              <p style="margin:4px 0 0 0; font-size:12px; color:var(--text-muted);">Real Codeforces rated rounds compared with your deliberate practice pacing.</p>
+            </div>
+            <button class="btn btn-secondary" id="btn-sync-ledger" style="font-size:12px; padding:6px 14px;">Sync Real Contest Ledger</button>
+          </div>
+
+          <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 15px; margin-bottom: 20px;">
+            <div class="stat-card" style="text-align:left; padding:15px;">
+              <span class="stat-card__label">MEDIAN UNUSED MINUTES (LAST 5)</span>
+              <span class="stat-card__value" id="stat-unused-min" style="font-size:28px;">—</span>
+              <span class="stat-card__sub" id="stat-unused-sub">Pacing signal</span>
+            </div>
+            <div class="stat-card" style="text-align:left; padding:15px;">
+              <span class="stat-card__label">PRACTICE VS CONTEST RATIO</span>
+              <div id="ledger-ratio-summary" style="font-size:12px; font-family:var(--font-mono); margin-top:8px;"></div>
+            </div>
+          </div>
+
+          <div class="chart-container full-width" style="margin-bottom:20px;">
+            <h3>Contest vs Practice Solve Time by Rating Bucket</h3>
+            <p style="font-size:12px; color:var(--text-muted); margin-top:0;">Ratio >= 1.5 indicates contest conditions cost about X times your practice time here.</p>
+            <canvas id="chart-ledger-ratio" style="max-height:260px;"></canvas>
+          </div>
+
+          <table class="data-table" id="ledger-table">
+            <thead>
+              <tr>
+                <th>Date</th>
+                <th>Contest</th>
+                <th>Rank</th>
+                <th>Delta</th>
+                <th>Solved</th>
+                <th>Time to Last Solve</th>
+                <th>Unused Min</th>
+                <th>Details</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
       </div>
 
       <!-- REVISIT QUEUE TAB -->
@@ -385,6 +494,42 @@
           <label>Contest Mode Default Duration (min)</label>
           <input type="number" id="set-contest" min="30" max="300" />
         </div>
+        <div style="border-top: 1px solid var(--secondary); margin: 15px 0; padding-top: 10px;">
+          <h4 style="color:var(--cyan); margin: 0 0 10px 0; font-size: 14px; text-transform:uppercase;">Cold-Zone & Reference Settings (Spec 01)</h4>
+          <div style="display:flex; gap:10px;">
+            <div class="form-group" style="flex:1;">
+              <label>Cold Band Low Offset</label>
+              <input type="number" id="set-cold-low" placeholder="100" />
+            </div>
+            <div class="form-group" style="flex:1;">
+              <label>Cold Band High Offset</label>
+              <input type="number" id="set-cold-high" placeholder="200" />
+            </div>
+          </div>
+          <div style="display:flex; gap:10px;">
+            <div class="form-group" style="flex:1;">
+              <label>Cold Time Cap (min)</label>
+              <input type="number" id="set-cold-cap" placeholder="45" />
+            </div>
+            <div class="form-group" style="flex:1;">
+              <label>Weekly Target (CZ)</label>
+              <input type="number" id="set-cold-target" placeholder="4" />
+            </div>
+          </div>
+          <div style="display:flex; gap:10px;">
+            <div class="form-group" style="flex:1;">
+              <label>Rating Ref Mode</label>
+              <select id="set-ref-mode">
+                <option value="cf">Live CF Rating</option>
+                <option value="manual">Manual Rating</option>
+              </select>
+            </div>
+            <div class="form-group" style="flex:1;" id="group-manual-ref">
+              <label>Manual Ref Rating</label>
+              <input type="number" id="set-manual-ref" placeholder="e.g. 1550" />
+            </div>
+          </div>
+        </div>
         <div class="form-group">
           <label>Solve History Sync</label>
           <div style="display:flex; gap:8px;">
@@ -431,6 +576,10 @@
   <script src="../utils/sqi.js"></script>
   <script src="../utils/elo.js"></script>
   <script src="../utils/cf-api.js"></script>
+  <script src="../utils/timing.js"></script>
+  <script src="../utils/cold.js"></script>
+  <script src="../utils/revisit.js"></script>
+  <script src="../utils/ledger.js"></script>
   <script src="dashboard.js"></script>
 </body>
 </html>

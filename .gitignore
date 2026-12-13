@@ -1,0 +1,5 @@
+# Local data backups
+cf-deep-practice-backup.json
+
+# Dependencies
+node_modules/
